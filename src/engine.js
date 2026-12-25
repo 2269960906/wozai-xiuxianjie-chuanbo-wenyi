@@ -1,8 +1,8 @@
 // 纯逻辑模拟引擎（无 DOM 依赖，可在浏览器与 Node 中运行）
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./data.js'), require('./upgrades.js'), require('./events.js'));
-  else root.Engine = factory(root.WorldData, root.UpgradeData, root.EventData);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (WorldData, UpgradeData, EventData) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./data.js'), require('./upgrades.js'), require('./events.js'), require('./boons.js'), require('./meta.js'));
+  else root.Engine = factory(root.WorldData, root.UpgradeData, root.EventData, root.BoonData, root.MetaData);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (WorldData, UpgradeData, EventData, BoonData, MetaData) {
   'use strict';
 
   // ---- 数值常量（全部原创，后续平衡再调）----
@@ -28,8 +28,24 @@
   var AWARENESS_APPROACH = 0.035;       // 每日向目标警觉靠拢的比例
   var CURE_START_AWARENESS = 35;        // 警觉达到该值启动联合解药研究
   var CURE_BASE_RATE = 4.8;            // 解药基础日进度（百分点/天）
-  var SAVE_VERSION = 2;                 // 存档格式版本（v2 起含修士修行状态）
-  var LEGACY_SAVE_VERSION = 1;          // 可兼容载入的旧版存档版本
+  var SAVE_VERSION = 3;                 // 存档格式版本（v2 含修士、v3 含机缘与灵气结算）
+  var LEGACY_SAVE_VERSION = 1;          // 可兼容载入的最旧存档版本
+  var LEGACY_SAVE_VERSIONS = [1, 2];    // 所有可兼容载入的旧版存档版本
+
+  // §5.8C：机缘三选一（常量取自 BoonData，保持单一数据源）
+  var BOON_MILESTONES = (BoonData && BoonData.MILESTONES) ? BoonData.MILESTONES.slice() : [1, 5, 10, 15, 20, 25, 30, 35];
+  var BOON_OPTION_COUNT = (BoonData && BoonData.OPTION_COUNT) ? BoonData.OPTION_COUNT : 3;
+  var BOON_REROLLS = (BoonData && BoonData.REROLLS_PER_OPTION) ? BoonData.REROLLS_PER_OPTION : 1;
+  var BOON_STASH_MAX = (BoonData && BoonData.STASH_MAX) ? BoonData.STASH_MAX : 3;
+  var BOON_WAIVE_BASE = (BoonData && BoonData.WAIVE_BASE) ? BoonData.WAIVE_BASE : 2;
+
+  // §5.8A2 灵气结算（初版公式，可调）：结局 + 曾染疫地区数 + 剩余天数 + 难度 + 首胜成就
+  var QI_SETTLE = {
+    winBase: 50, winPerRegion: 2, winDayRate: 0.04,
+    lossBase: 8, lossPerRegion: 1, lossFactor: 0.35,
+    diffMult: { easy: 0.7, normal: 1.0, hard: 1.4 },
+    firstWinBonus: 25
+  };
 
   // M4：难度、随机事件、新闻与结局
   var MAX_DAYS = 1000;                  // 超出时限（天）
@@ -137,6 +153,7 @@
       recoveryMult: 0, deathMult: 0,
       landSpreadMult: 0, airSpreadMult: 0, seaSpreadMult: 0,
       dnaMult: 0, envFlat: 0, wealthBonus: 0, cureSlow: 0, waning: 0,
+      cultivationSlow: 0,
       climate: {}
     };
   }
@@ -156,6 +173,7 @@
     if (fx.wealthBonus) mods.wealthBonus += fx.wealthBonus;
     if (fx.cureSlow) mods.cureSlow += fx.cureSlow;
     if (fx.waning) mods.waning += fx.waning;
+    if (fx.cultivationSlow) mods.cultivationSlow += fx.cultivationSlow;
     if (fx.climate) {
       for (var c in fx.climate) {
         if (Object.prototype.hasOwnProperty.call(fx.climate, c)) {
@@ -187,6 +205,71 @@
   function thresholdsFor(region) {
     var base = PROTECTION_BASE + PROTECTION_HEALTH_GAP * (1 - region.healthcare);
     return [base, base + PROTECTION_STEP, base + PROTECTION_STEP * 2];
+  }
+
+  // ---- §5.8C 机缘 / §5.8A2 灵气辅助 ----
+  function boonSeedFor(seed) {
+    return (((seed ^ 0x85EBCA6B) >>> 0) || 1);
+  }
+
+  function scaleEffects(fx, scale) {
+    var out = {};
+    for (var k in fx) {
+      if (!Object.prototype.hasOwnProperty.call(fx, k)) continue;
+      if (k === 'climate' && fx.climate) {
+        out.climate = {};
+        for (var c in fx.climate) {
+          if (Object.prototype.hasOwnProperty.call(fx.climate, c)) out.climate[c] = fx.climate[c] * scale;
+        }
+      } else if (typeof fx[k] === 'number') {
+        out[k] = fx[k] * scale;
+      }
+    }
+    return out;
+  }
+
+  function computeQiSettlement(gameState, meta) {
+    if (!gameState || gameState.status === 'playing' || !gameState.ending) {
+      return { qi: 0, won: false, firstWin: false, breakdown: null };
+    }
+    var everCount = 0;
+    for (var i = 0; i < gameState.regions.length; i++) {
+      if (gameState.regions[i].infectedEver) everCount++;
+    }
+    var diffMult = QI_SETTLE.diffMult[gameState.difficulty] || 1;
+    var won = gameState.status === 'won';
+    var base, regionPart, dayPart = 0, firstWinBonus = 0, qi;
+    if (won) {
+      base = QI_SETTLE.winBase;
+      regionPart = everCount * QI_SETTLE.winPerRegion;
+      dayPart = Math.max(0, MAX_DAYS - gameState.day) * QI_SETTLE.winDayRate;
+      qi = Math.round((base + regionPart + dayPart) * diffMult);
+      var firstWin = !(meta && meta.firstWins && meta.firstWins[gameState.difficulty]);
+      if (firstWin) {
+        firstWinBonus = QI_SETTLE.firstWinBonus;
+        qi += firstWinBonus;
+      }
+      return {
+        qi: qi, won: true, firstWin: firstWin,
+        breakdown: {
+          base: base, regionPart: regionPart, dayPart: dayPart,
+          diffMult: diffMult, lossFactor: QI_SETTLE.lossFactor,
+          firstWinBonus: firstWinBonus, everCount: everCount, day: gameState.day
+        }
+      };
+    }
+    base = QI_SETTLE.lossBase;
+    regionPart = everCount * QI_SETTLE.lossPerRegion;
+    qi = Math.round((base + regionPart) * QI_SETTLE.lossFactor * diffMult);
+    if (qi < 0) qi = 0;
+    return {
+      qi: qi, won: false, firstWin: false,
+      breakdown: {
+        base: base, regionPart: regionPart, dayPart: 0,
+        diffMult: diffMult, lossFactor: QI_SETTLE.lossFactor,
+        firstWinBonus: 0, everCount: everCount, day: gameState.day
+      }
+    };
   }
 
   // ---- §5.8A3 修士修行辅助 ----
@@ -314,7 +397,7 @@
       try { raw = JSON.parse(raw); } catch (e) { throw new Error('存档不是有效的 JSON'); }
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('存档格式无效');
-    if (raw.v !== SAVE_VERSION && raw.v !== LEGACY_SAVE_VERSION) throw new Error('存档版本不受支持');
+    if (raw.v !== SAVE_VERSION && LEGACY_SAVE_VERSIONS.indexOf(raw.v) < 0) throw new Error('存档版本不受支持');
     if (!raw.state || typeof raw.state !== 'object' || Array.isArray(raw.state)) throw new Error('存档缺少游戏状态');
     return raw;
   }
@@ -323,6 +406,7 @@
   function buildStateFromSave(save) {
     var s = save.state;
     var isLegacy = save.v === LEGACY_SAVE_VERSION;
+    var isCurrent = save.v === SAVE_VERSION;
     if (!s || typeof s !== 'object' || Array.isArray(s)) saveFail('状态格式无效');
     if (!isInteger(s.day) || s.day < 0 || s.day > MAX_DAYS) saveFail('天数越界');
     if (!DIFFICULTIES[s.difficulty]) saveFail('难度无效');
@@ -469,6 +553,100 @@
     }
     syncCultivatorCounts(regions, cultivators);
 
+    // ---- §5.8C 机缘状态校验（旧版存档缺失时按种子初始化并标记已过的里程碑） ----
+    var boons = [];
+    var boonMilestones = [];
+    var boonOffer = null;
+    var boonStash = [];
+    var boonRngState = boonSeedFor(s.seed);
+    var boonWaiveMax = BOON_WAIVE_BASE;
+    var boonWaiveUsed = 0;
+    var metaStartDna = 0;
+    var metaDnaMult = 0;
+    var qiSettled = false;
+    if (!isCurrent) {
+      var legacyEver = 0;
+      for (var be = 0; be < regions.length; be++) {
+        if (regions[be].infectedEver) legacyEver++;
+      }
+      for (var bm = 0; bm < BOON_MILESTONES.length; bm++) {
+        if (BOON_MILESTONES[bm] <= legacyEver) boonMilestones.push(BOON_MILESTONES[bm]);
+      }
+    } else {
+      if (!BOON_OPTION_COUNT || !BoonData || !BoonData.byId) saveFail('机缘数据缺失');
+      boonRngState = s.boonRngState;
+      if (!isInteger(boonRngState) || boonRngState <= 0 || boonRngState > 0xFFFFFFFF) saveFail('机缘随机数状态无效');
+      if (typeof s.qiSettled !== 'boolean') saveFail('灵气结算标记无效');
+      qiSettled = s.qiSettled;
+      if (!isFiniteNumber(s.metaStartDna) || s.metaStartDna < 0 || s.metaStartDna > 1000) saveFail('灵气开局加成无效');
+      metaStartDna = s.metaStartDna;
+      if (!isFiniteNumber(s.metaDnaMult) || s.metaDnaMult < 0 || s.metaDnaMult > 100) saveFail('灵气 DNA 加成无效');
+      metaDnaMult = s.metaDnaMult;
+      if (!isInteger(s.boonWaiveMax) || s.boonWaiveMax < BOON_WAIVE_BASE || s.boonWaiveMax > BOON_WAIVE_BASE + 100) saveFail('机缘放弃上限无效');
+      boonWaiveMax = s.boonWaiveMax;
+      if (!isInteger(s.boonWaiveUsed) || s.boonWaiveUsed < 0 || s.boonWaiveUsed > boonWaiveMax) saveFail('机缘放弃次数无效');
+      boonWaiveUsed = s.boonWaiveUsed;
+
+      if (!Array.isArray(s.boons)) saveFail('机缘列表缺失');
+      var boonCounts = {};
+      for (var bi = 0; bi < s.boons.length; bi++) {
+        var sb = s.boons[bi];
+        if (!sb || typeof sb !== 'object' || Array.isArray(sb)) saveFail('机缘条目无效');
+        var bdef = typeof sb.id === 'string' ? BoonData.byId[sb.id] : null;
+        if (!bdef) saveFail('未知机缘：' + sb.id);
+        if (!isInteger(sb.day) || sb.day < 0 || sb.day > s.day) saveFail('机缘获得天数无效');
+        var sbPhase = sb.phase === undefined ? 'mortal' : sb.phase;
+        if (['mortal', 'heaven', 'underworld'].indexOf(sbPhase) < 0) saveFail('机缘获得位面无效');
+        boonCounts[bdef.id] = (boonCounts[bdef.id] || 0) + 1;
+        boons.push({ id: bdef.id, day: sb.day, phase: sbPhase });
+      }
+      for (var bid in boonCounts) {
+        if (!Object.prototype.hasOwnProperty.call(boonCounts, bid)) continue;
+        if (boonCounts[bid] > 1 && !BoonData.isStackable(BoonData.byId[bid])) saveFail('机缘重复：' + bid);
+      }
+      for (var bx in boonCounts) {
+        if (!Object.prototype.hasOwnProperty.call(boonCounts, bx)) continue;
+        for (var by in boonCounts) {
+          if (!Object.prototype.hasOwnProperty.call(boonCounts, by) || bx === by) continue;
+          if (BoonData.conflicts(BoonData.byId[bx], BoonData.byId[by])) saveFail('机缘互斥冲突');
+        }
+      }
+
+      if (!Array.isArray(s.boonMilestones)) saveFail('机缘里程碑缺失');
+      for (var bm2 = 0; bm2 < s.boonMilestones.length; bm2++) {
+        var bms = s.boonMilestones[bm2];
+        if (BOON_MILESTONES.indexOf(bms) < 0) saveFail('机缘里程碑无效');
+        if (boonMilestones.indexOf(bms) >= 0) saveFail('机缘里程碑重复');
+        boonMilestones.push(bms);
+      }
+      boonMilestones.sort(function (a, b) { return a - b; });
+
+      var parseOffer = function (raw, label) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) saveFail(label + '无效');
+        if (!isInteger(raw.milestone) || BOON_MILESTONES.indexOf(raw.milestone) < 0) saveFail(label + '里程碑无效');
+        if (!Array.isArray(raw.options) || raw.options.length !== BOON_OPTION_COUNT) saveFail(label + '选项无效');
+        var seenOpt = {};
+        var opts = [];
+        for (var oi = 0; oi < raw.options.length; oi++) {
+          var op = raw.options[oi];
+          if (!op || typeof op !== 'object' || Array.isArray(op)) saveFail(label + '选项无效');
+          if (typeof op.id !== 'string' || !BoonData.byId[op.id]) saveFail(label + '选项无效');
+          if (seenOpt[op.id]) saveFail(label + '选项重复');
+          seenOpt[op.id] = true;
+          if (!isInteger(op.rerollsLeft) || op.rerollsLeft < 0 || op.rerollsLeft > BOON_REROLLS) saveFail(label + '刷新次数无效');
+          opts.push({ id: op.id, rerollsLeft: op.rerollsLeft });
+        }
+        return { milestone: raw.milestone, options: opts };
+      };
+      if (s.boonOffer === undefined) saveFail('机缘待选缺失');
+      boonOffer = s.boonOffer === null ? null : parseOffer(s.boonOffer, '机缘待选');
+      if (!Array.isArray(s.boonStash)) saveFail('机缘暂存缺失');
+      if (s.boonStash.length > BOON_STASH_MAX) saveFail('机缘暂存超限');
+      for (var si = 0; si < s.boonStash.length; si++) {
+        boonStash.push(parseOffer(s.boonStash[si], '机缘暂存'));
+      }
+    }
+
     // 升级：id 合法、等级上限、前置与互斥一致
     var rawUpgrades = s.upgrades === undefined ? {} : s.upgrades;
     if (!rawUpgrades || typeof rawUpgrades !== 'object' || Array.isArray(rawUpgrades)) saveFail('升级数据无效');
@@ -565,6 +743,16 @@
       omenSeen: omenSeen,
       omenDay: omenDay,
       omenRegion: omenRegion,
+      boonRngState: boonRngState,
+      boons: boons,
+      boonMilestones: boonMilestones,
+      boonOffer: boonOffer,
+      boonStash: boonStash,
+      boonWaiveMax: boonWaiveMax,
+      boonWaiveUsed: boonWaiveUsed,
+      metaStartDna: metaStartDna,
+      metaDnaMult: metaDnaMult,
+      qiSettled: qiSettled,
       pathogenName: pathogenName,
       dna: s.dna,
       totalInfectedEver: s.totalInfectedEver,
@@ -599,7 +787,8 @@
     options = options || {};
     var seed = (options.seed === undefined ? 20261224 : options.seed) >>> 0;
     var difficulty = DIFFICULTIES[options.difficulty] ? options.difficulty : 'normal';
-    var startDna = DIFFICULTIES[difficulty].startDna;
+    var bonuses = (MetaData && MetaData.computeBonuses) ? MetaData.computeBonuses(options.meta) : { boonWaiveMax: 0, startDna: 0, dnaMult: 0 };
+    var startDna = DIFFICULTIES[difficulty].startDna + (bonuses.startDna || 0);
 
     var regions = WorldData.REGIONS.map(function (r) {
       return {
@@ -625,6 +814,7 @@
     var rngSeed = (seed >>> 0) || 1;
     var eventSeed = ((seed ^ 0x9E3779B9) >>> 0) || 1;
     var cultivationSeed = cultSeedFor(seed);
+    var boonSeed = boonSeedFor(seed);
     var initialCultivation = buildInitialCultivators(regions, seed);
     syncCultivatorCounts(regions, initialCultivation.cultivators);
 
@@ -640,6 +830,16 @@
       omenSeen: false,
       omenDay: null,
       omenRegion: null,
+      boonRngState: boonSeed,
+      boons: [],
+      boonMilestones: [],
+      boonOffer: null,
+      boonStash: [],
+      boonWaiveMax: BOON_WAIVE_BASE + (bonuses.boonWaiveMax || 0),
+      boonWaiveUsed: 0,
+      metaStartDna: bonuses.startDna || 0,
+      metaDnaMult: bonuses.dnaMult || 0,
+      qiSettled: false,
       pathogenName: '',
       dna: startDna,
       totalInfectedEver: 0,
@@ -671,6 +871,9 @@
     // 修行独立随机流，不扰动传播与事件序列
     var cultivationRng = createRng(cultivationSeed);
     cultivationRng.setState(state.cultivationRngState);
+    // 机缘独立随机流，不扰动传播、事件与修行序列
+    var boonRng = createRng(boonSeed);
+    boonRng.setState(state.boonRngState);
     var regionById = {};
     for (var ri = 0; ri < regions.length; ri++) regionById[regions[ri].id] = regions[ri];
 
@@ -682,7 +885,7 @@
       if (!DIFFICULTIES[name]) return false;
       if (state.startRegion || state.day > 0) return false;
       state.difficulty = name;
-      state.dna = DIFFICULTIES[name].startDna;
+      state.dna = DIFFICULTIES[name].startDna + (state.metaStartDna || 0);
       return true;
     }
 
@@ -708,6 +911,7 @@
       if (realm !== 'heaven' && realm !== 'underworld') return false;
       state.phase = realm;
       pushNews(state.day, 'milestone', realm === 'heaven' ? '疫旗直指云阶：攻打天庭。' : '疫旗沉入幽冥：侵入地府。');
+      recomputeModifiers();
       return true;
     }
 
@@ -732,6 +936,19 @@
       for (var t = 0; t < state.timedEvents.length; t++) {
         var ev = EventData && EventData.byId[state.timedEvents[t].eventId];
         if (ev && ev.effects) addEffects(mods, ev.effects);
+      }
+      // §5.8A2：仓库装备的 DNA 加成（开局写入 state，不随位面折减）
+      if (state.metaDnaMult) mods.dnaMult += state.metaDnaMult;
+      // §5.8C：已得机缘，进入天庭/地府后按 decay 折减
+      for (var b = 0; b < state.boons.length; b++) {
+        var boonRec = state.boons[b];
+        var bdef = BoonData && BoonData.byId[boonRec.id];
+        if (!bdef || !bdef.effects) continue;
+        var scale = 1;
+        if (state.phase === 'heaven' || state.phase === 'underworld') {
+          if (bdef.decay && isFiniteNumber(bdef.decay[state.phase])) scale = bdef.decay[state.phase];
+        }
+        addEffects(mods, scale === 1 ? bdef.effects : scaleEffects(bdef.effects, scale));
       }
       state.modifiers = mods;
       state.attributes.infectivity = BASE_ATTRIBUTES.infectivity + mods.infectivity;
@@ -882,10 +1099,12 @@
       var factorById = {};
       var forceById = {};
       var alphaById = {};
+      // §5.8C：修士干涉类机缘会拖慢修士修行（进入天庭/地府后折减）
+      var cultSlowFactor = Math.max(0, 1 - (state.modifiers.cultivationSlow || 0));
       for (var i = 0; i < regions.length; i++) {
         var reg = regions[i];
         var rates = rateFor(reg, state.attributes, state.modifiers);
-        factorById[reg.id] = veinCoeffOf(reg) * environmentCoeffOf(reg) * plagueSuppressionOf(reg) * diff.cultivationMult;
+        factorById[reg.id] = veinCoeffOf(reg) * environmentCoeffOf(reg) * plagueSuppressionOf(reg) * diff.cultivationMult * cultSlowFactor;
         forceById[reg.id] = Math.max(0, rates.beta * (reg.I / reg.pop));
         alphaById[reg.id] = Math.max(0, rates.alpha);
       }
@@ -931,6 +1150,154 @@
       state.cultivators = alive;
       syncCultivatorCounts(state.regions, state.cultivators);
       return { hedao: hedaoReached };
+    }
+
+    // ---- §5.8C 机缘三选一：独立 RNG 流、按稀有度权重抽取 ----
+    function boonOwnedCounts() {
+      var owned = {};
+      for (var i = 0; i < state.boons.length; i++) {
+        owned[state.boons[i].id] = (owned[state.boons[i].id] || 0) + 1;
+      }
+      return owned;
+    }
+
+    function boonEligiblePool(excludeIds) {
+      var owned = boonOwnedCounts();
+      var exclude = {};
+      if (excludeIds) {
+        for (var e = 0; e < excludeIds.length; e++) exclude[excludeIds[e]] = true;
+      }
+      var pool = [];
+      for (var i = 0; i < BoonData.BOONS.length; i++) {
+        var def = BoonData.BOONS[i];
+        if (exclude[def.id]) continue;
+        if ((owned[def.id] || 0) > 0 && !BoonData.isStackable(def)) continue;
+        var conflict = false;
+        for (var oid in owned) {
+          if (!Object.prototype.hasOwnProperty.call(owned, oid)) continue;
+          if (BoonData.conflicts(def, BoonData.byId[oid])) { conflict = true; break; }
+        }
+        if (conflict) continue;
+        var rarity = BoonData.RARITIES[def.rarity];
+        var weight = (rarity ? rarity.weight : 10) * (def.weight || 1);
+        if (weight > 0) pool.push({ def: def, weight: weight });
+      }
+      return pool;
+    }
+
+    function drawBoonFromPool(pool) {
+      var total = 0;
+      for (var i = 0; i < pool.length; i++) total += pool[i].weight;
+      if (!(total > 0)) return null;
+      var roll = boonRng.next() * total;
+      for (var j = 0; j < pool.length; j++) {
+        roll -= pool[j].weight;
+        if (roll < 0) return pool[j].def;
+      }
+      return pool[pool.length - 1].def;
+    }
+
+    function rollBoonOptions(excludeIds) {
+      var picked = [];
+      var used = excludeIds ? excludeIds.slice() : [];
+      for (var n = 0; n < BOON_OPTION_COUNT; n++) {
+        var pool = boonEligiblePool(used);
+        var def = drawBoonFromPool(pool);
+        if (!def) break;
+        used.push(def.id);
+        picked.push({ id: def.id, rerollsLeft: BOON_REROLLS });
+      }
+      return picked;
+    }
+
+    function rollBoonOffer(milestone) {
+      return { milestone: milestone, options: rollBoonOptions() };
+    }
+
+    function resolveOfferRef(stashIndex) {
+      if (stashIndex === undefined || stashIndex === null) {
+        if (!state.boonOffer) return null;
+        return { offer: state.boonOffer, isStash: false, index: -1 };
+      }
+      if (!isInteger(stashIndex) || stashIndex < 0 || stashIndex >= state.boonStash.length) return null;
+      return { offer: state.boonStash[stashIndex], isStash: true, index: stashIndex };
+    }
+
+    function clearOfferRef(ref) {
+      if (ref.isStash) state.boonStash.splice(ref.index, 1);
+      else state.boonOffer = null;
+    }
+
+    // 刷新单张卡：每张卡每轮限 1 次，不消耗放弃机会，不与本次已有选项重复
+    function rerollBoon(optionIndex, stashIndex) {
+      var ref = resolveOfferRef(stashIndex);
+      if (!ref) return { ok: false, reason: 'noOffer', message: '当前没有待选机缘' };
+      var options = ref.offer.options;
+      if (!isInteger(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
+        return { ok: false, reason: 'option', message: '机缘选项无效' };
+      }
+      var opt = options[optionIndex];
+      if (opt.rerollsLeft <= 0) return { ok: false, reason: 'noReroll', message: '此机缘已刷新过' };
+      var excludes = [];
+      for (var i = 0; i < options.length; i++) excludes.push(options[i].id);
+      var def = drawBoonFromPool(boonEligiblePool(excludes));
+      if (!def) return { ok: false, reason: 'empty', message: '无可替换的机缘' };
+      opt.id = def.id;
+      opt.rerollsLeft -= 1;
+      return { ok: true, id: def.id, index: optionIndex };
+    }
+
+    // 择一机缘入体：效果写入 state.boons，即刻重算修正
+    function chooseBoon(optionIndex, stashIndex) {
+      var ref = resolveOfferRef(stashIndex);
+      if (!ref) return { ok: false, reason: 'noOffer', message: '当前没有待选机缘' };
+      var options = ref.offer.options;
+      if (!isInteger(optionIndex) || optionIndex < 0 || optionIndex >= options.length) {
+        return { ok: false, reason: 'option', message: '机缘选项无效' };
+      }
+      var def = BoonData.byId[options[optionIndex].id];
+      if (!def) return { ok: false, reason: 'unknown', message: '未知机缘' };
+      var owned = boonOwnedCounts();
+      if ((owned[def.id] || 0) > 0 && !BoonData.isStackable(def)) {
+        return { ok: false, reason: 'owned', message: '此机缘已得，不可重复' };
+      }
+      for (var oid in owned) {
+        if (!Object.prototype.hasOwnProperty.call(owned, oid)) continue;
+        if (BoonData.conflicts(def, BoonData.byId[oid])) {
+          return { ok: false, reason: 'excluded', message: '与已得机缘互斥' };
+        }
+      }
+      state.boons.push({ id: def.id, day: state.day, phase: state.phase === 'choice' ? 'mortal' : state.phase });
+      if (def.effects && def.effects.waivePlus) state.boonWaiveMax += def.effects.waivePlus;
+      clearOfferRef(ref);
+      recomputeModifiers();
+      pushNews(state.day, 'boon', '机缘入体·' + def.name + '：' + def.desc);
+      return { ok: true, id: def.id, name: def.name };
+    }
+
+    // 放弃当前机缘（消耗本局放弃机会）
+    function waiveBoon(stashIndex) {
+      var ref = resolveOfferRef(stashIndex);
+      if (!ref) return { ok: false, reason: 'noOffer', message: '当前没有待选机缘' };
+      if (state.boonWaiveUsed >= state.boonWaiveMax) {
+        return { ok: false, reason: 'waive', message: '放弃机会已用尽' };
+      }
+      state.boonWaiveUsed += 1;
+      clearOfferRef(ref);
+      pushNews(state.day, 'boon', '机缘擦肩而过——放弃了此次机缘。');
+      return { ok: true, used: state.boonWaiveUsed, max: state.boonWaiveMax };
+    }
+
+    // 暂存当前机缘至待选队列（上限 BOON_STASH_MAX，不阻塞后续里程碑）
+    function stashBoon() {
+      if (!state.boonOffer) return { ok: false, reason: 'noOffer', message: '当前没有待选机缘' };
+      if (state.boonStash.length >= BOON_STASH_MAX) {
+        return { ok: false, reason: 'stashFull', message: '暂存已满（' + BOON_STASH_MAX + '）' };
+      }
+      state.boonStash.push(state.boonOffer);
+      state.boonOffer = null;
+      pushNews(state.day, 'boon', '机缘暂存待择（' + state.boonStash.length + '/' + BOON_STASH_MAX + '）。');
+      return { ok: true, count: state.boonStash.length };
     }
 
     // 每日演化：本地 SIRD + 三属性 + 升级修正 + 跨地区播散 + DNA 收入
@@ -1176,12 +1543,36 @@
       } else if (state.day >= MAX_DAYS) {
         finish('lost', 'timeout');
       }
+
+      // ---- §5.8C：机缘临身（曾染疫地区数首达 1/5/10/15/20/25/30/35 各触发一次） ----
+      // 待选未决时不叠加新机缘；全 37 地区进入三界抉择后不再触发
+      if (state.status === 'playing' && state.phase === 'mortal' && !allInfected && !state.boonOffer) {
+        var hitMilestone = 0;
+        for (var bm = 0; bm < BOON_MILESTONES.length; bm++) {
+          var ms = BOON_MILESTONES[bm];
+          if (everCount >= ms && state.boonMilestones.indexOf(ms) < 0) hitMilestone = ms;
+        }
+        if (hitMilestone > 0) {
+          for (var bm2 = 0; bm2 < BOON_MILESTONES.length; bm2++) {
+            var ms2 = BOON_MILESTONES[bm2];
+            if (everCount >= ms2 && state.boonMilestones.indexOf(ms2) < 0) state.boonMilestones.push(ms2);
+          }
+          state.boonMilestones.sort(function (a, b) { return a - b; });
+          state.boonOffer = rollBoonOffer(hitMilestone);
+          if (state.boonOffer.options.length > 0) {
+            pushNews(state.day, 'boon', '机缘临身：' + hitMilestone + ' 处疫区曾染疫，可择一机缘入体。');
+          } else {
+            state.boonOffer = null;
+          }
+        }
+      }
     }
 
     function syncRngState() {
       state.rngState = rng.getState();
       state.eventRngState = eventRng.getState();
       state.cultivationRngState = cultivationRng.getState();
+      state.boonRngState = boonRng.getState();
     }
 
     function exportSave() {
@@ -1207,8 +1598,15 @@
       rng.setState(state.rngState);
       eventRng.setState(state.eventRngState);
       cultivationRng.setState(state.cultivationRngState);
+      boonRng.setState(state.boonRngState);
       recomputeModifiers();
       return state;
+    }
+
+    function markQiSettled() {
+      if (state.status === 'playing' || state.qiSettled) return false;
+      state.qiSettled = true;
+      return true;
     }
 
     function getRealmCounts() {
@@ -1237,6 +1635,8 @@
       return state.pathogenName;
     }
 
+    recomputeModifiers();
+
     return {
       state: state,
       rng: rng,
@@ -1257,7 +1657,13 @@
       ratesAt: function (region) { return rateFor(region, state.attributes, state.modifiers); },
       thresholdsFor: thresholdsFor,
       getRealmCounts: getRealmCounts,
-      getHighestRealm: getHighestRealm
+      getHighestRealm: getHighestRealm,
+      rerollBoon: rerollBoon,
+      chooseBoon: chooseBoon,
+      waiveBoon: waiveBoon,
+      stashBoon: stashBoon,
+      computeQi: function (meta) { return computeQiSettlement(state, meta); },
+      markQiSettled: markQiSettled
     };
   }
 
@@ -1271,6 +1677,7 @@
     },
     rateFor: rateFor,
     thresholdsFor: thresholdsFor,
+    computeQiSettlement: computeQiSettlement,
     ENDINGS: ENDINGS,
     DIFFICULTIES: DIFFICULTIES,
     PHASES: PHASES,
@@ -1280,6 +1687,13 @@
     VEIN_COEFF: VEIN_COEFF,
     SAVE_VERSION: SAVE_VERSION,
     LEGACY_SAVE_VERSION: LEGACY_SAVE_VERSION,
+    LEGACY_SAVE_VERSIONS: LEGACY_SAVE_VERSIONS,
+    BOON_MILESTONES: BOON_MILESTONES,
+    BOON_OPTION_COUNT: BOON_OPTION_COUNT,
+    BOON_REROLLS: BOON_REROLLS,
+    BOON_STASH_MAX: BOON_STASH_MAX,
+    BOON_WAIVE_BASE: BOON_WAIVE_BASE,
+    QI_SETTLE: QI_SETTLE,
     constants: {
       BASE_BETA: BASE_BETA,
       BASE_RECOVERY: BASE_RECOVERY,
@@ -1303,6 +1717,13 @@
       EXTINCT_THRESHOLD: EXTINCT_THRESHOLD,
       SAVE_VERSION: SAVE_VERSION,
       LEGACY_SAVE_VERSION: LEGACY_SAVE_VERSION,
+      LEGACY_SAVE_VERSIONS: LEGACY_SAVE_VERSIONS,
+      BOON_MILESTONES: BOON_MILESTONES,
+      BOON_OPTION_COUNT: BOON_OPTION_COUNT,
+      BOON_REROLLS: BOON_REROLLS,
+      BOON_STASH_MAX: BOON_STASH_MAX,
+      BOON_WAIVE_BASE: BOON_WAIVE_BASE,
+      QI_SETTLE: QI_SETTLE,
       PATHOGEN_NAME_MAX: PATHOGEN_NAME_MAX,
       CULTIVATION_THRESHOLDS: CULTIVATION_THRESHOLDS,
       REALM_SUSCEPTIBILITY: REALM_SUSCEPTIBILITY,
