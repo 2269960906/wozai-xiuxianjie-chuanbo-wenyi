@@ -44,6 +44,7 @@ $endings = @{
   'ending-cure.jpg'     = 'ending-cure_1798175540384_108a7923.png'
   'ending-collapse.jpg' = 'ending-collapse_1798175557385_a9664fc3.png'
   'ending-timeout.jpg'  = 'ending-timeout_1798175575871_3bdcc890.png'
+  'ending-hedao.jpg'    = 'ending-hedao_1798178775578_d5a0fb67.png'
 }
 foreach ($name in $endings.Keys) {
   Save-Crop -Source (Join-Path $SrcDir $endings[$name]) `
