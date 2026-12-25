@@ -1712,3 +1712,585 @@ body.reduce-motion .realm-option { transition: none; }
   .omen-sub { font-size: 11.5px; letter-spacing: 0.1em; }
   .omen-skip { margin-top: 22px; }
 }
+
+/* ===== 机缘卡牌（§5.8C）· 灵气商店 / 仓库（§5.8A2） ===== */
+.top-btn { position: relative; }
+.top-badge {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--infect, #A84B36);
+  color: #F7F3E8;
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1;
+  font-family: var(--font-data, serif);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--panel, #F7F3E8);
+}
+.top-badge[hidden] { display: none; }
+.menu-qi {
+  margin: -6px 0 10px;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 13px;
+  letter-spacing: 0.16em;
+  color: var(--primary-dark, #1F4552);
+}
+.setup-bonus {
+  margin: 12px 0 0;
+  padding: 7px 10px;
+  border: 1px dashed var(--line-huaqing, #7FA3AF);
+  border-radius: var(--radius, 6px);
+  background: var(--green-tint, #E2EBE0);
+  color: var(--primary-dark, #1F4552);
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
+}
+.setup-bonus[hidden] { display: none; }
+
+/* 结局灵气结算 */
+.ending-qi {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  text-align: left;
+  background: rgba(226, 235, 224, 0.7);
+  border: 1px solid var(--line-huaqing, #7FA3AF);
+  border-radius: var(--radius, 6px);
+}
+.ending-qi[hidden] { display: none; }
+.eq-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary-ink, #122C36);
+}
+.eq-line b {
+  font-family: var(--font-data, serif);
+  font-size: 20px;
+  color: #7E6224;
+  font-variant-numeric: tabular-nums;
+}
+.eq-detail {
+  margin: 4px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--body, #3F4E54);
+}
+.eq-note {
+  margin: 4px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted, #8B988F);
+}
+
+/* 商店与仓库（主菜单层） */
+.menu-card-wide {
+  width: min(680px, calc(100vw - 40px));
+  text-align: left;
+}
+.menu-card-wide .menu-logo { text-align: center; }
+.menu-card-wide .menu-actions { margin-top: 14px; }
+.meta-qi-line {
+  margin: 0 0 6px;
+  text-align: center;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: var(--body, #3F4E54);
+}
+.meta-qi-line strong {
+  margin-left: 2px;
+  font-family: var(--font-data, serif);
+  font-size: 18px;
+  color: #7E6224;
+  font-variant-numeric: tabular-nums;
+}
+.vault-summary {
+  margin: 4px 0 10px;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--muted, #8B988F);
+}
+.meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+.meta-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: rgba(247, 243, 232, 0.85);
+  border: 1px solid var(--panel-border, #DACEB4);
+  border-left: 3px solid var(--accent, #33697B);
+  border-radius: var(--radius, 6px);
+}
+.meta-card.owned { background: var(--green-tint, #E2EBE0); }
+.meta-card.off { opacity: 0.72; }
+.meta-art {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: block;
+}
+.meta-art svg { display: block; width: 100%; height: 100%; }
+.meta-info { flex: 1 1 auto; min-width: 0; }
+.meta-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.meta-name {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--primary-ink, #122C36);
+}
+.meta-rar {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  color: var(--accent, #33697B);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 5px;
+  line-height: 1.5;
+}
+.meta-cat {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  color: var(--muted, #8B988F);
+}
+.meta-lv {
+  margin-left: auto;
+  font-family: var(--font-data, serif);
+  font-size: 11.5px;
+  color: var(--body, #3F4E54);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.meta-desc {
+  margin: 3px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--body, #3F4E54);
+}
+.meta-effect {
+  margin: 2px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--primary-dark, #1F4552);
+}
+.meta-side {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+.meta-empty {
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px dashed var(--panel-border, #DACEB4);
+  border-radius: var(--radius, 6px);
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--muted, #8B988F);
+  text-align: center;
+}
+
+/* 机缘卡牌层（z-index 高于弹层 50，低于结局 80 / 异象 90） */
+.boon-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 18px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: radial-gradient(circle at 50% 28%, rgba(31, 69, 82, 0.88), rgba(18, 44, 54, 0.95));
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+.boon-layer[hidden] { display: none; }
+.boon-layer.show { opacity: 1; }
+.boon-inner {
+  width: min(1040px, 100%);
+  margin: auto;
+  text-align: center;
+  color: #F4EFE2;
+}
+.boon-head { margin-bottom: 14px; }
+.boon-kicker {
+  margin: 0 0 4px;
+  font-family: var(--font-body, "Noto Sans SC", sans-serif);
+  font-size: 12px;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  color: #9FC0C9;
+}
+.boon-title {
+  margin: 0;
+  font-family: var(--font-display, "Ma Shan Zheng", serif);
+  font-weight: 400;
+  font-size: 30px;
+  letter-spacing: 0.08em;
+  color: #F7F3E8;
+}
+.boon-sub {
+  margin: 6px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  line-height: 1.6;
+  color: rgba(244, 239, 226, 0.74);
+}
+.boon-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.boon-card {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+  text-align: left;
+  background: var(--panel-raised, #F7F3E8);
+  color: var(--text, #22333A);
+  border: 1px solid var(--rarity, #33697B);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 30px rgba(8, 22, 28, 0.35);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+.boon-card.rar-fan { box-shadow: 0 10px 24px rgba(8, 22, 28, 0.3); }
+.boon-card.rar-ling {
+  box-shadow: 0 10px 26px rgba(8, 22, 28, 0.34), 0 0 0 1px rgba(51, 105, 123, 0.35);
+}
+.boon-card.rar-xian {
+  box-shadow: 0 12px 30px rgba(8, 22, 28, 0.36), 0 0 0 1px rgba(185, 143, 68, 0.55), 0 0 26px rgba(185, 143, 68, 0.28);
+}
+.boon-layer.show .boon-card { animation: boon-rise 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+.boon-layer.show .boon-card:nth-child(2) { animation-delay: 0.07s; }
+.boon-layer.show .boon-card:nth-child(3) { animation-delay: 0.14s; }
+@keyframes boon-rise {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.boon-card-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 0;
+}
+.boon-rarity {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #F7F3E8;
+  background: var(--rarity, #33697B);
+  border-radius: 3px;
+  padding: 1px 6px;
+}
+.boon-cat {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  color: var(--accent, #33697B);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 5px;
+  line-height: 1.6;
+}
+.boon-reroll {
+  margin-left: auto;
+  appearance: none;
+  border: 1px solid var(--panel-border, #DACEB4);
+  background: rgba(255, 255, 255, 0.45);
+  color: var(--primary-dark, #1F4552);
+  font: inherit;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.boon-reroll:hover:not(:disabled) {
+  background: var(--green-tint, #E2EBE0);
+  border-color: var(--line-huaqing, #7FA3AF);
+}
+.boon-reroll:disabled { opacity: 0.45; cursor: default; }
+.boon-art {
+  margin: 8px 10px 0;
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 96px;
+  background: linear-gradient(180deg, rgba(226, 235, 224, 0.85), rgba(247, 243, 232, 0.4));
+  border: 1px solid rgba(218, 206, 180, 0.65);
+  border-radius: 8px;
+}
+.boon-art svg { display: block; width: 84px; height: 84px; }
+.rar-ling .boon-art { background: linear-gradient(180deg, rgba(214, 231, 236, 0.9), rgba(247, 243, 232, 0.5)); }
+.rar-xian .boon-art { background: linear-gradient(180deg, rgba(243, 229, 196, 0.95), rgba(247, 243, 232, 0.5)); }
+.boon-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 10px 12px 4px;
+}
+.boon-name {
+  margin: 0;
+  font-family: var(--font-display, "Ma Shan Zheng", serif);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: 0.04em;
+  color: var(--primary-ink, #122C36);
+}
+.boon-desc {
+  margin: 4px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--body, #3F4E54);
+}
+.boon-effect {
+  margin: 7px 0 0;
+  padding: 6px 8px;
+  background: rgba(226, 235, 224, 0.6);
+  border-left: 3px solid var(--accent, #33697B);
+  border-radius: 0 4px 4px 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.55;
+  color: var(--primary-dark, #1F4552);
+}
+.boon-decay {
+  margin: 5px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--infect, #A84B36);
+}
+.boon-tags {
+  margin: 6px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted, #8B988F);
+}
+.boon-choose {
+  appearance: none;
+  margin: 10px 12px 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--accent, #33697B);
+  border-radius: 6px;
+  background: var(--accent, #33697B);
+  color: #F7F3E8;
+  font: inherit;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+.boon-choose:hover { filter: brightness(1.08); }
+.boon-choose:active { transform: translateY(1px); }
+@media (hover: hover) {
+  .boon-card:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(8, 22, 28, 0.42); }
+}
+.boon-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 16px;
+}
+.boon-foot-info { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.boon-left {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12px;
+  color: rgba(244, 239, 226, 0.78);
+  letter-spacing: 0.04em;
+}
+.boon-foot-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.boon-foot-actions .btn-line[hidden] { display: none; }
+.boon-hint {
+  margin: 8px 0 0;
+  min-height: 18px;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #F3C9BE;
+}
+
+/* 机缘回看弹层 */
+.boons-modal { width: min(640px, 100%); }
+.boons-modal .modal-title-wrap { flex-wrap: wrap; gap: 2px 10px; }
+.boons-status {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12px;
+  color: var(--muted, #8B988F);
+}
+.boons-body { padding: 2px 18px 18px; }
+.boons-body section { padding: 9px 0; border-top: 1px dashed var(--panel-border, #DACEB4); }
+.boons-body section:first-child { border-top: 0; padding-top: 2px; }
+.boon-stash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.boon-stash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(247, 243, 232, 0.8);
+  border: 1px solid var(--panel-border, #DACEB4);
+  border-radius: var(--radius, 6px);
+}
+.boon-stash-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+.boon-stash-info b {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 13px;
+  color: var(--primary-ink, #122C36);
+}
+.boon-stash-info span {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted, #8B988F);
+}
+.boon-owned {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.boon-owned-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(247, 243, 232, 0.8);
+  border: 1px solid var(--panel-border, #DACEB4);
+  border-left: 3px solid var(--accent, #33697B);
+  border-radius: var(--radius, 6px);
+}
+.boon-owned-art { flex: 0 0 auto; width: 38px; height: 38px; }
+.boon-owned-art svg { display: block; width: 100%; height: 100%; }
+.boon-owned-info { flex: 1 1 auto; min-width: 0; }
+.boon-owned-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.boon-owned-top b {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 13.5px;
+  color: var(--primary-ink, #122C36);
+}
+.boon-owned-rar {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  color: var(--accent, #33697B);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  padding: 0 5px;
+  line-height: 1.5;
+}
+.boon-owned-cat {
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  color: var(--muted, #8B988F);
+}
+.boon-owned-x {
+  font-family: var(--font-data, serif);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dna, #7E6224);
+}
+.boon-owned-eff {
+  margin: 3px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--primary-dark, #1F4552);
+}
+.boon-owned-eff em { font-style: normal; color: var(--infect, #A84B36); }
+.boon-owned-meta {
+  margin: 2px 0 0;
+  font-family: var(--font-head, "LXGW WenKai", serif);
+  font-size: 11px;
+  color: var(--muted, #8B988F);
+}
+
+/* 减少动效降级 */
+body.reduce-motion .boon-layer { transition: none; }
+body.reduce-motion .boon-card { animation: none; }
+body.reduce-motion .boon-card:hover { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .boon-layer { transition: none; }
+  .boon-card { animation: none; }
+  .boon-card:hover { transform: none; }
+}
+
+/* 窄屏：机缘单列、商店/仓库紧凑 */
+@media (max-width: 680px) {
+  .menu-card-wide { padding: 22px 16px 18px; }
+  .meta-card { flex-wrap: wrap; padding: 9px 10px; }
+  .meta-side { width: 100%; justify-content: flex-end; }
+  .boon-layer { align-items: flex-start; padding: 14px 10px 22px; }
+  .boon-inner { width: 100%; }
+  .boon-kicker { font-size: 11px; letter-spacing: 0.24em; text-indent: 0.24em; }
+  .boon-title { font-size: 24px; }
+  .boon-sub { font-size: 11.5px; letter-spacing: 0.02em; }
+  .boon-cards { grid-template-columns: 1fr; gap: 10px; }
+  .boon-art { min-height: 72px; padding: 6px 0; }
+  .boon-art svg { width: 64px; height: 64px; }
+  .boon-name { font-size: 20px; }
+  .boon-foot { justify-content: center; }
+  .boon-foot-info { justify-content: center; }
+  .boon-foot-actions { justify-content: center; }
+  .boons-body { padding: 2px 12px 14px; }
+  .boon-stash-row { flex-wrap: wrap; }
+}

@@ -4,8 +4,23 @@
 
   var DATA = window.WorldData;
   var UPG = window.UpgradeData;
+  var BOON = window.BoonData;
+  var META = window.MetaData;
   var SAVE_KEY = 'pandemic-web-autosave';
-  var game = window.Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  var META_KEY = META.STORAGE_KEY;
+  function loadMetaRecord() {
+    try {
+      var raw = window.localStorage.getItem(META.STORAGE_KEY);
+      return META.sanitize(raw ? JSON.parse(raw) : null);
+    } catch (e) {
+      return META.sanitize(null);
+    }
+  }
+  function writeMeta() {
+    try { window.localStorage.setItem(META_KEY, JSON.stringify(metaRecord)); } catch (e) { /* 本地存储不可用时忽略 */ }
+  }
+  var metaRecord = loadMetaRecord();
+  var game = window.Engine.createGame({ seed: 20261224, difficulty: 'normal', meta: metaRecord });
   var state = game.state;
   var autoSavedAt = null;
 
@@ -90,6 +105,26 @@
   var cultivatorsBody = document.getElementById('cultivatorsBody');
   var omenLayer = document.getElementById('omenLayer');
   var omenRegionEl = document.getElementById('omenRegion');
+
+  // ---- §5.8C 机缘 / §5.8A2 灵气 ----
+  var openBoonsBtn = document.getElementById('openBoons');
+  var boonBadge = document.getElementById('boonBadge');
+  var boonLayer = document.getElementById('boonLayer');
+  var boonKicker = document.getElementById('boonKicker');
+  var boonTitle = document.getElementById('boonTitle');
+  var boonSub = document.getElementById('boonSub');
+  var boonCards = document.getElementById('boonCards');
+  var boonWaiveLeft = document.getElementById('boonWaiveLeft');
+  var boonStashCount = document.getElementById('boonStashCount');
+  var boonStashBtn = document.getElementById('boonStashBtn');
+  var boonWaiveBtn = document.getElementById('boonWaiveBtn');
+  var boonBackBtn = document.getElementById('boonBackBtn');
+  var boonHint = document.getElementById('boonHint');
+  var boonsModal = document.getElementById('boonsModal');
+  var closeBoonsBtn = document.getElementById('closeBoons');
+  var boonsStatus = document.getElementById('boonsStatus');
+  var boonsBody = document.getElementById('boonsBody');
+  var endingQi = document.getElementById('endingQi');
 
   // ---- §5.8B 三界抉择 ----
   var realmLayer = document.getElementById('realmLayer');
@@ -303,12 +338,14 @@
       mapHint.textContent = '本局已终 · 可在「存档」新开一局';
     } else if (!state.startRegion) {
       mapHint.textContent = '先在图上点选地区设为起点 · 方可开始推演';
+    } else if (state.boonOffer) {
+      mapHint.textContent = '机缘临身 · 先作抉择';
     } else if (countAffordable() > 0) {
       mapHint.textContent = '有可解锁的进化 · 点「三系进化」或按 E';
     } else if (state.cureStarted) {
-      mapHint.textContent = '联合解药已启动 · 全力竞速 · E 三系进化';
+      mapHint.textContent = '联合解药已启动 · 全力竞速 · E 三系进化 · B 机缘';
     } else {
-      mapHint.textContent = '空格暂停 · 1/2/3 调速 · E 三系进化 · S 存档 · H 帮助';
+      mapHint.textContent = '空格暂停 · 1/2/3 调速 · E 三系进化 · B 机缘 · S 存档 · H 帮助';
     }
   }
 
@@ -345,12 +382,13 @@
     statDead.textContent = fmtNum(dead);
     statCure.textContent = cureLabel();
     updateEvolveBadge();
+    updateBoonBadge();
     updateHint();
     syncSpeedLock();
   }
 
   function isSpeedLocked() {
-    return state.status === 'playing' && (!state.startRegion || state.phase !== 'mortal');
+    return state.status === 'playing' && (!state.startRegion || state.phase !== 'mortal' || !!state.boonOffer);
   }
 
   function syncSpeedLock() {
@@ -360,7 +398,7 @@
       var sp = Number(buttons[b].getAttribute('data-speed'));
       buttons[b].disabled = locked && sp > 0;
       buttons[b].title = (locked && sp > 0)
-        ? (state.phase !== 'mortal' ? '三界抉择之时不可推演' : '请先在地图上选择零号疫区')
+        ? (state.boonOffer ? '机缘临身，先作抉择' : (state.phase !== 'mortal' ? '三界抉择之时不可推演' : '请先在地图上选择零号疫区'))
         : '';
     }
   }
@@ -463,7 +501,7 @@
   });
 
   // ---- M4：快报、突发事件、结局 ----
-  var NEWS_KIND = { milestone: '里程碑', event: '突发事件', ending: '终局' };
+  var NEWS_KIND = { milestone: '里程碑', event: '突发事件', ending: '终局', boon: '机缘' };
 
   function updateNews() {
     var list = state.news;
@@ -527,8 +565,11 @@
     saveModal.hidden = true;
     helpModal.hidden = true;
     cultivatorsModal.hidden = true;
+    boonsModal.hidden = true;
+    hideBoonLayer();
     hideOmenLayer();
     omenPrevSpeed = 0;
+    prevSpeedBeforeModal = 0;
     var meta = window.Engine.ENDINGS[state.ending];
     if (!meta) return;
     endingModal.classList.toggle('won', meta.status === 'won');
@@ -553,7 +594,51 @@
       '<div class="es-item"><span>疫区</span><b>' + infectedRegions + ' / ' + state.regions.length + '</b></div>' +
       '<div class="es-item"><span>病亡</span><b>' + fmtNum(dead) + '（' + (worldPop ? (dead / worldPop * 100).toFixed(1) : '0.0') + '%）</b></div>' +
       '<div class="es-item"><span>种子</span><b>' + state.seed + '</b></div>';
+    renderEndingQi();
     endingModal.hidden = false;
+  }
+
+  // §5.8A2 终局灵气结算：写回 localStorage（幂等），并在结局卡展示明细
+  function renderEndingQi() {
+    if (!endingQi) return;
+    var res = window.Engine.computeQiSettlement(state, metaRecord);
+    var credited = false;
+    if (state.status !== 'playing' && !state.qiSettled) {
+      if (game.markQiSettled()) {
+        if (res.qi > 0) metaRecord.qi += res.qi;
+        if (res.won) {
+          metaRecord.wins = (metaRecord.wins || 0) + 1;
+          metaRecord.firstWins[state.difficulty] = true;
+        }
+        metaRecord.runs = (metaRecord.runs || 0) + 1;
+        writeMeta();
+        credited = true;
+      }
+    }
+    if (!res || !res.breakdown) {
+      endingQi.hidden = true;
+      endingQi.innerHTML = '';
+      return;
+    }
+    var b = res.breakdown;
+    var detail = [];
+    if (res.won) {
+      detail.push('基础 ' + b.base);
+      detail.push('疫区 ' + b.everCount + ' ×2');
+      if (b.dayPart > 0) detail.push('疾速推演 +' + Math.round(b.dayPart));
+      detail.push('难度 ×' + b.diffMult);
+      if (b.firstWinBonus > 0) detail.push('首通 +' + b.firstWinBonus);
+    } else {
+      detail.push('基础 ' + b.base);
+      detail.push('疫区 ' + b.everCount + ' ×1');
+      detail.push('残余系数 ×' + b.lossFactor);
+      detail.push('难度 ×' + b.diffMult);
+    }
+    endingQi.innerHTML =
+      '<div class="eq-line"><span>' + (res.won ? '收夺灵气' : '残余灵气') + '</span><b>+' + res.qi + '</b></div>' +
+      '<p class="eq-detail">' + detail.join(' · ') + '</p>' +
+      '<p class="eq-note">' + (credited ? '已入账（现有灵气 ' + metaRecord.qi + '）· 可在山门商店兑换。' : '此局灵气已入账 · 现有灵气 ' + metaRecord.qi + '。') + '</p>';
+    endingQi.hidden = false;
   }
 
   // ---- M5：新开一局、存档与帮助弹层 ----
@@ -579,6 +664,8 @@
     endingModal.hidden = true;
     helpModal.hidden = true;
     cultivatorsModal.hidden = true;
+    boonsModal.hidden = true;
+    hideBoonLayer();
     hideOmenLayer();
     omenPrevSpeed = 0;
     lastOmenSeen = !!state.omenSeen;
@@ -606,11 +693,12 @@
     renderer.render();
     if (state.status !== 'playing') showEnding();
     syncRealmLayer();
+    if (state.status === 'playing' && state.boonOffer) showBoonOffer(0);
   }
 
   function startNewGame(opts) {
     opts = opts || {};
-    var fresh = window.Engine.createGame({ seed: opts.seed || makeSeed(), difficulty: opts.difficulty || 'normal' });
+    var fresh = window.Engine.createGame({ seed: opts.seed || makeSeed(), difficulty: opts.difficulty || 'normal', meta: metaRecord });
     game.loadState(fresh.exportSave());
     if (opts.name) game.setPathogenName(opts.name);
     clearAutosave();
@@ -719,11 +807,16 @@
   function finishOmen() {
     if (omenLayer.hidden) return;
     hideOmenLayer();
-    if (state.status === 'playing' && state.phase === 'mortal') {
-      setSpeed(omenPrevSpeed || 0);
-      writeAutosave();
-    }
+    var prev = omenPrevSpeed || 0;
     omenPrevSpeed = 0;
+    if (state.status === 'playing' && state.phase === 'mortal') {
+      writeAutosave();
+      if (state.boonOffer) {
+        showBoonOffer(prev);
+        return;
+      }
+      setSpeed(prev);
+    }
   }
 
   function showOmen() {
@@ -838,13 +931,393 @@
   });
   omenLayer.addEventListener('click', finishOmen);
 
+  // ---- §5.8C 机缘：卡牌图案、卡牌层、回看弹层 ----
+  var BOON_ART = {
+    dew: '<path d="M32 13c8 12 13 19 13 26a13 13 0 0 1-26 0c0-7 5-14 13-26Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M27 38a6 6 0 0 0 5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    wind: '<path d="M11 23h24a6 6 0 1 0-5.6-8M11 33h36a6 6 0 1 1-5.6 8M15 43h19a5 5 0 1 1-4.6 7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>',
+    spark: '<path d="M32 10l4.2 17.8L54 32l-17.8 4.2L32 54l-4.2-17.8L10 32l17.8-4.2Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><circle cx="32" cy="32" r="4.5" fill="currentColor"/>',
+    flame: '<path d="M32 10c8 12 16 18 16 28a16 16 0 0 1-32 0c0-8 6-12 10-20 1 6 4 8 6 8-1-6-1-11 0-16Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M32 34c4 6 6 8 6 12a6 6 0 0 1-12 0c0-4 3-7 6-12Z" fill="currentColor" fill-opacity=".55"/>',
+    blade: '<path d="M32 8l6 14-2 18h-8l-2-18Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M22 42h20M32 42v12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><circle cx="32" cy="55" r="2.2" fill="currentColor"/>',
+    moon: '<path d="M40 12a21 21 0 1 0 12 32A17 17 0 1 1 40 12Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M45 20l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="currentColor"/>',
+    talisman: '<path d="M20 12h24v40l-6-5-6 5-6-5-6 5Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M26 22h12M32 22v18M26 32h12M28 40l8-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    seal: '<rect x="18" y="18" width="28" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M25 26h14M25 32h14M25 38h9M36 24v18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+    orb: '<circle cx="32" cy="32" r="15" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M20 32a12 12 0 0 1 24 0M32 17v5M32 42v5M17 32h5M42 32h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="32" cy="32" r="5" fill="currentColor" fill-opacity=".5"/>',
+    cloud: '<path d="M18 41a8 8 0 0 1 1.5-15.8A11 11 0 0 1 41 23a8 8 0 0 1 5 18Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M16 49c6-3 10 3 16 0s10 3 16 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    mist: '<path d="M12 24c5-6 9 6 14 0s9 6 14 0 9 6 12 1M12 34c5-6 9 6 14 0s9 6 14 0 9 6 12 1M16 44c5-5 8 5 13 0s8 5 13 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    gourd: '<path d="M32 13a6 6 0 0 1 5 9c8 4 12 11 12 18a17 17 0 0 1-34 0c0-7 4-14 12-18a6 6 0 0 1 5-9Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M23 35h18M32 13V8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>',
+    array: '<path d="M32 10l20 34H12ZM32 54L12 20h40Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="32" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="32" cy="32" r="2.4" fill="currentColor"/>',
+    river: '<path d="M18 12c10 12-4 20 6 30s-2 12 6 14M40 12c-10 12 4 20-6 30" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M12 20h5M46 32h6M15 46h5M44 16h6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+    tide: '<path d="M8 42c8-12 18-12 24-4s16 8 24-4M8 52c8-10 18-10 24-3s16 7 24-2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/><path d="M30 26c2-8 12-12 18-6-6 0-9 3-10 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    star: '<path d="M32 10l5 17 17 5-17 5-5 17-5-17-17-5 17-5Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><circle cx="15" cy="16" r="2" fill="currentColor"/><circle cx="50" cy="49" r="2" fill="currentColor"/>',
+    thunder: '<path d="M37 8L18 36h12l-4 20 20-30H34Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/>',
+    scroll: '<rect x="18" y="14" width="28" height="36" rx="3" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M14 10h36M14 54h36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M25 24h14M25 31h14M25 38h9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    lotus: '<path d="M32 50C20 44 14 32 20 20c8 4 12 12 12 20 0-8 4-16 12-20 6 12 0 24-12 30Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M32 50c-6-10-6-20 0-28 6 8 6 18 0 28ZM14 46c8 2 14 4 18 6 4-2 10-4 18-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    eye: '<path d="M8 32c8-12 16-16 24-16s16 4 24 16c-8 12-16 16-24 16s-16-4-24-16Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><circle cx="32" cy="32" r="8" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="32" cy="32" r="3.2" fill="currentColor"/><path d="M32 8v4M32 52v4M12 14l3 3M49 47l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+  };
+  var BOON_RARITY_COLOR = { fan: '#8A7A4E', ling: '#33697B', xian: '#B98F44' };
+  var boonView = { source: 'offer', stashIndex: -1, prevSpeed: 0 };
+
+  function boonArtSvg(key, color) {
+    var body = BOON_ART[key] || BOON_ART.scroll;
+    return '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" style="color:' + (color || '#33697B') + '">' +
+      '<circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="1.4"/>' +
+      '<circle cx="32" cy="32" r="24" fill="currentColor" fill-opacity=".07"/>' + body + '</svg>';
+  }
+  function rarityMeta(id) { return BOON.RARITIES[id] || { name: id, tier: 1, weight: 10 }; }
+  function categoryMeta(id) { return BOON.CATEGORIES[id] || { name: id, color: '#33697B', art: 'scroll' }; }
+  function activePhase() {
+    return (state.phase === 'heaven' || state.phase === 'underworld') ? state.phase : 'mortal';
+  }
+  function phaseName(phase) {
+    return phase === 'heaven' ? '天庭' : phase === 'underworld' ? '地府' : '人界';
+  }
+  function boonOwnedCount(id) {
+    var n = 0;
+    for (var i = 0; i < state.boons.length; i++) if (state.boons[i].id === id) n++;
+    return n;
+  }
+  function boonDecayScale(def, phase) {
+    if (!phase || phase === 'mortal' || phase === 'choice') return 1;
+    if (def.decay && typeof def.decay[phase] === 'number' && isFinite(def.decay[phase])) return def.decay[phase];
+    return 1;
+  }
+  function boonEffectText(def, phase) {
+    var fx = def.effects || {};
+    var scale = boonDecayScale(def, phase);
+    var parts = [];
+    function pct(v) { var x = v * scale; return (x >= 0 ? '+' : '') + Math.round(x * 100) + '%'; }
+    function num(v) { var r = Math.round(v * scale * 1000) / 1000; return (r >= 0 ? '+' : '') + String(r); }
+    if (fx.infectivity) parts.push('传染性 ' + num(fx.infectivity));
+    if (fx.severity) parts.push('严重性 ' + num(fx.severity));
+    if (fx.lethality) parts.push('致死性 ' + num(fx.lethality));
+    if (fx.recoveryMult) parts.push('康复率 ' + pct(fx.recoveryMult));
+    if (fx.deathMult) parts.push('死亡率 ' + pct(fx.deathMult));
+    if (fx.landSpreadMult) parts.push('陆路传播 ' + pct(fx.landSpreadMult));
+    if (fx.airSpreadMult) parts.push('空运传播 ' + pct(fx.airSpreadMult));
+    if (fx.seaSpreadMult) parts.push('海运传播 ' + pct(fx.seaSpreadMult));
+    if (fx.dnaMult) parts.push('DNA 获取 ' + pct(fx.dnaMult));
+    if (fx.envFlat) parts.push('全环境传播 ' + pct(fx.envFlat));
+    if (fx.wealthBonus) parts.push('富庶地区传播 ' + pct(fx.wealthBonus));
+    if (fx.cureSlow) parts.push('解药研究 -' + Math.round(fx.cureSlow * scale * 100) + '%');
+    if (fx.waning) parts.push('免疫逃逸 每日 ' + (fx.waning * scale * 100).toFixed(1) + '%');
+    if (fx.cultivationSlow) parts.push('修士修行 -' + Math.round(fx.cultivationSlow * scale * 100) + '%');
+    if (fx.waivePlus) parts.push('本局放弃机缘上限 +' + fx.waivePlus);
+    return { text: parts.join(' · '), scale: scale, reduced: scale < 1 };
+  }
+
+  function boonCardHtml(opt, index) {
+    var def = BOON.byId[opt.id];
+    if (!def) return '';
+    var rar = rarityMeta(def.rarity);
+    var cat = categoryMeta(def.category);
+    var eff = boonEffectText(def, activePhase());
+    var owned = boonOwnedCount(def.id);
+    var stack = BOON.isStackable(def);
+    var tagParts = [stack ? ('可叠加' + (owned ? ' · 已持有 ×' + owned : '')) : '唯一'];
+    if (def.decay) {
+      var dParts = [];
+      if (def.decay.heaven < 1) dParts.push('天庭 ×' + def.decay.heaven);
+      if (def.decay.underworld < 1) dParts.push('地府 ×' + def.decay.underworld);
+      if (dParts.length) tagParts.push('位面折减：' + dParts.join(' · '));
+    }
+    var canReroll = opt.rerollsLeft > 0;
+    return '<article class="boon-card rar-' + def.rarity + '" data-slot="' + index + '" style="--accent:' + cat.color + ';--rarity:' + (BOON_RARITY_COLOR[def.rarity] || '#33697B') + '">' +
+      '<div class="boon-card-top">' +
+        '<span class="boon-rarity">' + rar.name + '</span>' +
+        '<span class="boon-cat">' + cat.name + '</span>' +
+        '<button type="button" class="boon-reroll" data-reroll="' + index + '"' + (canReroll ? '' : ' disabled') + ' title="重掷此卡一次，不消耗放弃机会">' + (canReroll ? '换一张' : '已换') + '</button>' +
+      '</div>' +
+      '<div class="boon-art">' + boonArtSvg(def.art || cat.art, cat.color) + '</div>' +
+      '<div class="boon-text">' +
+        '<h3 class="boon-name">' + def.name + '</h3>' +
+        '<p class="boon-desc">' + def.desc + '</p>' +
+        '<p class="boon-effect">' + eff.text + '</p>' +
+        (eff.reduced ? '<p class="boon-decay">已折减 · ' + phaseName(activePhase()) + ' 位面 ×' + eff.scale + '</p>' : '') +
+        '<p class="boon-tags">' + tagParts.join(' · ') + '</p>' +
+      '</div>' +
+      '<button type="button" class="boon-choose" data-choose="' + index + '">择此机缘</button>' +
+    '</article>';
+  }
+
+  function currentBoonOfferRef() {
+    if (boonView.source === 'stash') {
+      if (boonView.stashIndex < 0 || boonView.stashIndex >= state.boonStash.length) return null;
+      return state.boonStash[boonView.stashIndex];
+    }
+    return state.boonOffer || null;
+  }
+  function setBoonHint(text) { boonHint.textContent = text || ''; }
+
+  function updateBoonBadge() {
+    var n = state.status === 'playing' ? ((state.boonOffer ? 1 : 0) + (state.boonStash ? state.boonStash.length : 0)) : 0;
+    if (n > 0) {
+      boonBadge.textContent = String(n);
+      boonBadge.hidden = false;
+      openBoonsBtn.title = '机缘（B）：' + n + ' 项待择';
+    } else {
+      boonBadge.hidden = true;
+      boonBadge.textContent = '';
+      openBoonsBtn.title = '机缘（B）';
+    }
+  }
+
+  function renderBoonLayer() {
+    var ref = currentBoonOfferRef();
+    if (!ref) { hideBoonLayer(); return; }
+    var fromStash = boonView.source === 'stash';
+    var phase = activePhase();
+    var html = '';
+    for (var i = 0; i < ref.options.length; i++) html += boonCardHtml(ref.options[i], i);
+    boonCards.innerHTML = html;
+    boonKicker.textContent = fromStash ? '暂存机缘 · 补择其一' : '机缘临身 · 三选一';
+    boonTitle.textContent = fromStash ? '补择机缘' : '择一机缘';
+    var sub = '曾染疫地区达 ' + ref.milestone + ' 处所赐 · 每张卡可单独刷新一次（不耗放弃机会）';
+    if (phase !== 'mortal') sub += ' · 当前' + phaseName(phase) + '位面，效果已折减';
+    boonSub.textContent = sub;
+    boonWaiveLeft.textContent = '放弃机会 ' + state.boonWaiveUsed + ' / ' + state.boonWaiveMax;
+    boonStashCount.textContent = '暂存 ' + state.boonStash.length + ' / ' + BOON.STASH_MAX;
+    var waiveLeft = state.boonWaiveMax - state.boonWaiveUsed;
+    boonWaiveBtn.disabled = waiveLeft <= 0;
+    boonWaiveBtn.textContent = waiveLeft > 0 ? '放弃（余 ' + waiveLeft + '）' : '放弃机会已尽';
+    if (fromStash) {
+      boonStashBtn.hidden = true;
+    } else {
+      boonStashBtn.hidden = false;
+      var full = state.boonStash.length >= BOON.STASH_MAX;
+      boonStashBtn.disabled = full;
+      boonStashBtn.textContent = full ? '暂存已满' : '暂存此机缘';
+    }
+    boonBackBtn.hidden = !fromStash;
+    setBoonHint('');
+  }
+
+  function showBoonOffer(prevOverride) {
+    if (!state.boonOffer || state.status !== 'playing') return;
+    if (!boonLayer.hidden) return;
+    boonView.source = 'offer';
+    boonView.stashIndex = -1;
+    boonView.prevSpeed = typeof prevOverride === 'number' ? prevOverride : speed;
+    setSpeed(0);
+    boonLayer.dataset.source = 'offer';
+    boonLayer.hidden = false;
+    renderBoonLayer();
+    void boonLayer.offsetWidth;
+    boonLayer.classList.add('show');
+    updateBoonBadge();
+  }
+
+  function openBoonStashLayer(index) {
+    if (!state.boonStash[index]) return;
+    boonView.source = 'stash';
+    boonView.stashIndex = index;
+    boonView.prevSpeed = 0;
+    boonLayer.dataset.source = 'stash';
+    boonLayer.hidden = false;
+    renderBoonLayer();
+    void boonLayer.offsetWidth;
+    boonLayer.classList.add('show');
+  }
+
+  function hideBoonLayer() {
+    boonLayer.hidden = true;
+    boonLayer.classList.remove('show');
+    delete boonLayer.dataset.source;
+    boonView.source = 'offer';
+    boonView.stashIndex = -1;
+  }
+
+  function syncAfterBoonAction() {
+    writeAutosave();
+    updateStats();
+    updateTracker();
+    updateNews();
+    renderer.render();
+    renderInfoPanel();
+    syncRealmLayer();
+    if (state.status !== 'playing') {
+      hideBoonLayer();
+      clearAutosave();
+      showEnding();
+    }
+  }
+
+  function resolveBoonLayer() {
+    var fromStash = boonView.source === 'stash';
+    var prev = boonView.prevSpeed || 0;
+    hideBoonLayer();
+    syncAfterBoonAction();
+    if (fromStash) {
+      if (!boonsModal.hidden) renderBoonsModal();
+      return;
+    }
+    if (state.status === 'playing' && state.phase === 'mortal') setSpeed(prev);
+  }
+
+  function backFromBoonLayer() {
+    if (boonLayer.hidden) return;
+    hideBoonLayer();
+    if (!boonsModal.hidden) renderBoonsModal();
+  }
+
+  boonCards.addEventListener('click', function (e) {
+    var rerollBtn = e.target.closest('button[data-reroll]');
+    if (rerollBtn) {
+      var idx = Number(rerollBtn.getAttribute('data-reroll'));
+      var stashRef = boonView.source === 'stash' ? boonView.stashIndex : undefined;
+      var res = game.rerollBoon(idx, stashRef);
+      if (!res.ok) { setBoonHint(res.message || '无法刷新'); return; }
+      renderBoonLayer();
+      writeAutosave();
+      updateBoonBadge();
+      if (!boonsModal.hidden) renderBoonsModal();
+      return;
+    }
+    var chooseBtn = e.target.closest('button[data-choose]');
+    if (chooseBtn) {
+      var cidx = Number(chooseBtn.getAttribute('data-choose'));
+      var stashRef2 = boonView.source === 'stash' ? boonView.stashIndex : undefined;
+      var cres = game.chooseBoon(cidx, stashRef2);
+      if (!cres.ok) { setBoonHint(cres.message || '无法选择'); return; }
+      resolveBoonLayer();
+    }
+  });
+
+  boonStashBtn.addEventListener('click', function () {
+    if (boonView.source === 'stash') return;
+    var res = game.stashBoon();
+    if (!res.ok) { setBoonHint(res.message || '无法暂存'); return; }
+    resolveBoonLayer();
+  });
+
+  boonWaiveBtn.addEventListener('click', function () {
+    var stashRef = boonView.source === 'stash' ? boonView.stashIndex : undefined;
+    var res = game.waiveBoon(stashRef);
+    if (!res.ok) { setBoonHint(res.message || '无法放弃'); return; }
+    resolveBoonLayer();
+  });
+
+  boonBackBtn.addEventListener('click', backFromBoonLayer);
+
+  function ownedBoonsSummaryHtml() {
+    if (!state.boons.length) {
+      return '<p class="meta-empty">尚未获得机缘。曾染疫地区达到 1、5、10、15、20、25、30、35 时会触发三选一。</p>';
+    }
+    var counts = {};
+    var order = [];
+    for (var i = 0; i < state.boons.length; i++) {
+      var b = state.boons[i];
+      if (!counts[b.id]) {
+        counts[b.id] = { def: BOON.byId[b.id], count: 0, day: b.day, phase: b.phase };
+        order.push(b.id);
+      }
+      counts[b.id].count++;
+      counts[b.id].day = b.day;
+      counts[b.id].phase = b.phase;
+    }
+    var phase = activePhase();
+    var html = '<div class="boon-owned">';
+    for (var k = 0; k < order.length; k++) {
+      var item = counts[order[k]];
+      var def = item.def;
+      if (!def) continue;
+      var cat = categoryMeta(def.category);
+      var eff = boonEffectText(def, phase);
+      var rar = rarityMeta(def.rarity);
+      html += '<div class="boon-owned-row" style="--accent:' + cat.color + '">' +
+        '<span class="boon-owned-art">' + boonArtSvg(def.art || cat.art, cat.color) + '</span>' +
+        '<div class="boon-owned-info">' +
+          '<div class="boon-owned-top"><b>' + def.name + '</b><span class="boon-owned-rar">' + rar.name + '</span><span class="boon-owned-cat">' + cat.name + '</span>' + (item.count > 1 ? '<span class="boon-owned-x">×' + item.count + '</span>' : '') + '</div>' +
+          '<p class="boon-owned-eff">' + eff.text + (eff.reduced ? ' <em>已折减（' + phaseName(phase) + ' ×' + eff.scale + '）</em>' : '') + '</p>' +
+          '<p class="boon-owned-meta">初得于第 ' + item.day + ' 天 · ' + phaseName(item.phase) + '</p>' +
+        '</div></div>';
+    }
+    return html + '</div>';
+  }
+
+  function renderBoonsModal() {
+    boonsStatus.textContent = '已得 ' + state.boons.length + ' · 放弃 ' + state.boonWaiveUsed + '/' + state.boonWaiveMax + ' · 暂存 ' + state.boonStash.length + '/' + BOON.STASH_MAX;
+    var html = '';
+    if (state.boonOffer) {
+      html += '<section><h3>待选机缘</h3><div class="boon-stash-list"><button type="button" class="btn-line" data-boon-pending="1">打开本次三选一</button></div></section>';
+    }
+    html += '<section><h3>暂存机缘（' + state.boonStash.length + '/' + BOON.STASH_MAX + '）</h3>';
+    if (!state.boonStash.length) {
+      html += '<p class="meta-empty">暂存队列为空。机缘触发时若一时难决，可先暂存，之后回来补择。</p>';
+    } else {
+      html += '<div class="boon-stash-list">';
+      for (var i = 0; i < state.boonStash.length; i++) {
+        var offer = state.boonStash[i];
+        var names = [];
+        for (var o = 0; o < offer.options.length; o++) {
+          var d = BOON.byId[offer.options[o].id];
+          if (d) names.push(d.name + '（' + rarityMeta(d.rarity).name + '）');
+        }
+        html += '<div class="boon-stash-row"><div class="boon-stash-info"><b>第 ' + offer.milestone + ' 域机缘</b><span>' + names.join(' / ') + '</span></div>' +
+          '<button type="button" class="btn-line" data-boon-open="' + i + '">补择</button></div>';
+      }
+      html += '</div>';
+    }
+    html += '</section>';
+    html += '<section><h3>已获机缘</h3>' + ownedBoonsSummaryHtml() + '</section>';
+    boonsBody.innerHTML = html;
+  }
+
+  function openBoonsFlow() {
+    if (menuLayerOpen() || !endingModal.hidden || !evolveModal.hidden || !boonLayer.hidden) return;
+    if (state.boonOffer) {
+      showBoonOffer(speed);
+      return;
+    }
+    if (!boonsModal.hidden) return;
+    prevSpeedBeforeModal = speed;
+    setSpeed(0);
+    renderBoonsModal();
+    boonsModal.hidden = false;
+  }
+
+  function closeBoonsModal() {
+    boonsModal.hidden = true;
+    if (!boonLayer.hidden) return;
+    setSpeed(prevSpeedBeforeModal || 0);
+    prevSpeedBeforeModal = 0;
+  }
+
+  boonsBody.addEventListener('click', function (e) {
+    var pend = e.target.closest('button[data-boon-pending]');
+    if (pend) {
+      if (state.boonOffer) {
+        boonsModal.hidden = true;
+        showBoonOffer(prevSpeedBeforeModal || 0);
+      }
+      return;
+    }
+    var btn = e.target.closest('button[data-boon-open]');
+    if (!btn) return;
+    openBoonStashLayer(Number(btn.getAttribute('data-boon-open')));
+  });
+  openBoonsBtn.addEventListener('click', openBoonsFlow);
+  closeBoonsBtn.addEventListener('click', closeBoonsModal);
+  boonsModal.addEventListener('pointerdown', function (e) {
+    if (e.target === boonsModal) closeBoonsModal();
+  });
+
   // ---- 启动页 / 主菜单 / 举疫旗页（§5.8） ----
   var gateScreen = document.getElementById('gateScreen');
   var menuScreen = document.getElementById('menuScreen');
   var setupScreen = document.getElementById('setupScreen');
   var savesScreen = document.getElementById('savesScreen');
   var settingsScreen = document.getElementById('settingsScreen');
+  var shopScreen = document.getElementById('shopScreen');
+  var vaultScreen = document.getElementById('vaultScreen');
   var noticeModal = document.getElementById('noticeModal');
+  var menuQiEl = document.getElementById('menuQi');
+  var setupBonusEl = document.getElementById('setupBonus');
+  var shopQiEl = document.getElementById('shopQi');
+  var shopListEl = document.getElementById('shopList');
+  var shopMsgEl = document.getElementById('shopMsg');
+  var vaultQiEl = document.getElementById('vaultQi');
+  var vaultSummaryEl = document.getElementById('vaultSummary');
+  var vaultListEl = document.getElementById('vaultList');
   var setupDiffEl = document.getElementById('setupDiff');
   var setupNameEl = document.getElementById('setupName');
   var setupSeedEl = document.getElementById('setupSeed');
@@ -875,7 +1348,8 @@
 
   function menuLayerOpen() {
     return !gateScreen.hidden || !menuScreen.hidden || !setupScreen.hidden ||
-           !savesScreen.hidden || !settingsScreen.hidden || !noticeModal.hidden;
+           !savesScreen.hidden || !settingsScreen.hidden || !noticeModal.hidden ||
+           !shopScreen.hidden || !vaultScreen.hidden;
   }
   function closeMenuScreens() {
     gateScreen.hidden = true;
@@ -884,10 +1358,13 @@
     savesScreen.hidden = true;
     settingsScreen.hidden = true;
     noticeModal.hidden = true;
+    shopScreen.hidden = true;
+    vaultScreen.hidden = true;
   }
   function showMenuScreen(el) {
     closeMenuScreens();
     el.hidden = false;
+    syncMetaUi();
   }
   function pendingSave() {
     var raw = readSaveRaw();
@@ -948,8 +1425,100 @@
     setupPick.difficulty = 'normal';
     setupNameEl.value = state.pathogenName || '';
     setupSeedEl.value = String(makeSeed());
+    syncMetaUi();
     renderSetupDiff();
     showMenuScreen(setupScreen);
+  }
+
+  // ---- §5.8A2 灵气：商店 / 仓库 ----
+  function metaEffectText(item, lv) {
+    var fx = item.effect || {};
+    var value = (fx.value || 0) * (lv || 1);
+    if (fx.type === 'boonWaiveMax') return '机缘放弃机会上限 +' + value + ' / 每局';
+    if (fx.type === 'startDna') return '开局 DNA +' + value;
+    if (fx.type === 'dnaMult') return '局内 DNA 获取 +' + Math.round(value * 100) + '%';
+    return '';
+  }
+  function itemRarityName(id) { return (BOON.RARITIES[id] && BOON.RARITIES[id].name) || id; }
+  function syncMetaUi() {
+    var qi = metaRecord.qi || 0;
+    if (menuQiEl) menuQiEl.textContent = '灵气 ' + qi;
+    if (shopQiEl) shopQiEl.textContent = String(qi);
+    if (vaultQiEl) vaultQiEl.textContent = String(qi);
+    if (setupBonusEl) {
+      var summary = META.summarizeBonuses(META.computeBonuses(metaRecord));
+      setupBonusEl.textContent = summary ? ('仓库加成 · ' + summary) : '仓库暂无装备加成 · 可在山门商店兑换';
+      setupBonusEl.hidden = false;
+    }
+  }
+  function renderShop() {
+    var html = '';
+    for (var i = 0; i < META.SHOP_ITEMS.length; i++) {
+      var item = META.SHOP_ITEMS[i];
+      var lv = META.getLevel(metaRecord, item.id);
+      var maxLv = item.prices.length;
+      var check = META.canBuy(metaRecord, item.id);
+      var color = BOON_RARITY_COLOR[item.rarity] || '#33697B';
+      var effectNow = lv > 0 ? metaEffectText(item, lv) : '';
+      var effectNext = check.ok ? metaEffectText(item, lv + 1) : '';
+      var btnLabel, btnDisabled = false;
+      if (check.ok) btnLabel = '兑换 · 灵气 ' + check.price;
+      else if (check.reason === 'maxed') { btnLabel = '已至上限'; btnDisabled = true; }
+      else if (check.reason === 'qi') { btnLabel = '灵气不足（需 ' + check.price + '）'; btnDisabled = true; }
+      else { btnLabel = '不可兑换'; btnDisabled = true; }
+      html += '<div class="meta-card' + (lv > 0 ? ' owned' : '') + '" style="--accent:' + color + '">' +
+        '<span class="meta-art">' + boonArtSvg(item.art || 'scroll', color) + '</span>' +
+        '<div class="meta-info">' +
+          '<div class="meta-top"><span class="meta-name">' + item.name + '</span>' +
+            '<span class="meta-rar">' + itemRarityName(item.rarity) + '</span>' +
+            '<span class="meta-cat">' + (META.ITEM_CATEGORIES[item.category] || item.category) + '</span>' +
+            '<span class="meta-lv">Lv.' + lv + ' / ' + maxLv + '</span></div>' +
+          '<p class="meta-desc">' + item.desc + '</p>' +
+          '<p class="meta-effect">' + (effectNow ? ('当前：' + effectNow + (effectNext ? ' → ' + effectNext : '')) : ('首层：' + metaEffectText(item, 1))) + '</p>' +
+        '</div>' +
+        '<div class="meta-side"><button type="button" class="buy-btn' + (check.ok ? '' : ' maxed') + '" data-shop-buy="' + item.id + '"' + (btnDisabled ? ' disabled' : '') + '>' + btnLabel + '</button></div>' +
+      '</div>';
+    }
+    shopListEl.innerHTML = html;
+    syncMetaUi();
+  }
+  function renderVault() {
+    var bonuses = META.computeBonuses(metaRecord);
+    var summary = META.summarizeBonuses(bonuses);
+    vaultSummaryEl.textContent = '装备加成：' + (summary || '暂无') + ' · 已通关 ' + (metaRecord.wins || 0) + ' 次 · 对局 ' + (metaRecord.runs || 0) + ' 局';
+    var html = '';
+    var ownedCount = 0;
+    for (var i = 0; i < META.SHOP_ITEMS.length; i++) {
+      var item = META.SHOP_ITEMS[i];
+      var lv = META.getLevel(metaRecord, item.id);
+      if (lv <= 0) continue;
+      ownedCount++;
+      var on = META.isEquipped(metaRecord, item.id);
+      var color = BOON_RARITY_COLOR[item.rarity] || '#33697B';
+      html += '<div class="meta-card vault-card' + (on ? ' equipped' : ' off') + '" style="--accent:' + color + '">' +
+        '<span class="meta-art">' + boonArtSvg(item.art || 'scroll', color) + '</span>' +
+        '<div class="meta-info">' +
+          '<div class="meta-top"><span class="meta-name">' + item.name + '</span>' +
+            '<span class="meta-rar">' + itemRarityName(item.rarity) + '</span>' +
+            '<span class="meta-lv">Lv.' + lv + ' / ' + item.prices.length + '</span></div>' +
+          '<p class="meta-desc">' + item.desc + '</p>' +
+          '<p class="meta-effect">' + metaEffectText(item, lv) + '</p>' +
+        '</div>' +
+        '<div class="meta-side"><button type="button" class="btn-line" data-vault-toggle="' + item.id + '">' + (on ? '卸下' : '装备') + '</button></div>' +
+      '</div>';
+    }
+    if (!ownedCount) html = '<p class="meta-empty">仓库空虚。先在商店以灵气兑换商品，再回来装备；装备的永久被动会在下次开局时生效。</p>';
+    vaultListEl.innerHTML = html;
+    syncMetaUi();
+  }
+  function openShop() {
+    shopMsgEl.textContent = '';
+    renderShop();
+    showMenuScreen(shopScreen);
+  }
+  function openVault() {
+    renderVault();
+    showMenuScreen(vaultScreen);
   }
   function openNotice(title, text) {
     noticeTitleEl.textContent = title;
@@ -970,11 +1539,36 @@
     disarmMenuBtns();
     showMenuScreen(settingsScreen);
   });
-  document.getElementById('menuShopBtn').addEventListener('click', function () {
-    openNotice('商店', '以灵气为本的仙市尚在开辟之中，道具体系待定，敬请期待。');
+  document.getElementById('menuShopBtn').addEventListener('click', openShop);
+  document.getElementById('menuVaultBtn').addEventListener('click', openVault);
+  document.getElementById('shopBackBtn').addEventListener('click', function () { showMenuScreen(menuScreen); });
+  document.getElementById('vaultBackBtn').addEventListener('click', function () { showMenuScreen(menuScreen); });
+  shopListEl.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-shop-buy]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-shop-buy');
+    var item = META.getItem(id);
+    var res = META.buy(metaRecord, id);
+    if (!res.ok) {
+      var reason = res.reason === 'qi' ? ('灵气不足（需要 ' + res.price + '）') : (res.message || '无法兑换');
+      shopMsgEl.textContent = reason;
+      shopMsgEl.className = 'save-msg err';
+      return;
+    }
+    writeMeta();
+    renderShop();
+    var okText = '已兑换「' + (item ? item.name : id) + '」至 Lv.' + res.level + '，已收入仓库并自动装备，下次开局生效。';
+    shopMsgEl.textContent = okText;
+    shopMsgEl.className = 'save-msg ok';
   });
-  document.getElementById('menuVaultBtn').addEventListener('click', function () {
-    openNotice('仓库', '法器与丹药的库藏仍在营建，整理规约未定，敬请期待。');
+  vaultListEl.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-vault-toggle]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-vault-toggle');
+    var cur = META.isEquipped(metaRecord, id);
+    if (!META.setEquipped(metaRecord, id, !cur)) return;
+    writeMeta();
+    renderVault();
   });
   document.getElementById('noticeOkBtn').addEventListener('click', function () {
     showMenuScreen(menuScreen);
@@ -1031,7 +1625,7 @@
     if (!delArmed) { delArmed = true; menuDelBtn.textContent = '再点一次确认删除'; return; }
     disarmMenuBtns();
     clearAutosave();
-    var fresh = window.Engine.createGame({ seed: makeSeed(), difficulty: 'normal' });
+    var fresh = window.Engine.createGame({ seed: makeSeed(), difficulty: 'normal', meta: metaRecord });
     game.loadState(fresh.exportSave());
     resetUiAfterLoad(false);
     menuSavesInfo.textContent = '本机暂无存档。';
@@ -1051,13 +1645,16 @@
     disarmMenuBtns();
     clearAutosave();
     try { window.localStorage.removeItem(PREFS_KEY); } catch (e) { /* 忽略 */ }
+    try { window.localStorage.removeItem(META_KEY); } catch (e) { /* 忽略 */ }
+    metaRecord = META.sanitize(null);
     prefs = {};
     reduceMotionChk.checked = false;
     document.body.classList.remove('reduce-motion');
-    var fresh = window.Engine.createGame({ seed: makeSeed(), difficulty: 'normal' });
+    var fresh = window.Engine.createGame({ seed: makeSeed(), difficulty: 'normal', meta: metaRecord });
     game.loadState(fresh.exportSave());
     resetUiAfterLoad(false);
-    menuSettingsMsg.textContent = '本机存档与设置已清除。';
+    syncMetaUi();
+    menuSettingsMsg.textContent = '本机存档、设置与灵气已清除。';
   });
   document.getElementById('menuFromEndingBtn').addEventListener('click', function () {
     endingModal.hidden = true;
@@ -1253,9 +1850,11 @@
   function setSpeed(s) {
     if (s > 0 && isSpeedLocked()) {
       s = 0;
-      mapHint.textContent = state.phase !== 'mortal'
-        ? '三界抉择之时，天机暂驻'
-        : '尚未择定零号疫区 · 请先点击地图上的地区并设为起点';
+      mapHint.textContent = state.boonOffer
+        ? '机缘临身，先作抉择'
+        : (state.phase !== 'mortal'
+          ? '三界抉择之时，天机暂驻'
+          : '尚未择定零号疫区 · 请先点击地图上的地区并设为起点');
     }
     speed = s;
     var buttons = speedBox.querySelectorAll('button');
@@ -1295,6 +1894,20 @@
       }
       return;
     }
+    if (!boonLayer.hidden) {
+      if (e.key === 'Escape' && boonView.source === 'stash') {
+        e.preventDefault();
+        backFromBoonLayer();
+      }
+      return;
+    }
+    if (!boonsModal.hidden) {
+      if (e.key === 'Escape' || e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        closeBoonsModal();
+      }
+      return;
+    }
     if (!helpModal.hidden) {
       if (e.key === 'Escape' || e.key === 'h' || e.key === 'H') {
         e.preventDefault();
@@ -1331,6 +1944,9 @@
     } else if (e.key === 'e' || e.key === 'E') {
       e.preventDefault();
       openEvolve();
+    } else if (e.key === 'b' || e.key === 'B') {
+      e.preventDefault();
+      openBoonsFlow();
     } else if (e.key === 'c' || e.key === 'C') {
       e.preventDefault();
       openCultivatorsModal();
@@ -1354,15 +1970,17 @@
     if (!lastTs) lastTs = ts;
     var dt = Math.min(0.25, (ts - lastTs) / 1000);
     lastTs = ts;
-    if (speed > 0 && state.status === 'playing' && state.startRegion && state.phase === 'mortal') {
+    if (speed > 0 && state.status === 'playing' && state.startRegion && state.phase === 'mortal' && !state.boonOffer) {
       accumulator += dt * daysPerSecondAt1x * (speed === 1 ? 1 : speed === 2 ? 2 : 3.5);
       var advanced = false;
-      while (accumulator >= 1) {
+      var whileGuard = 0;
+      while (accumulator >= 1 && whileGuard++ < 24) {
         accumulator -= 1;
         game.tick();
         advanced = true;
         if (state.status !== 'playing' || state.phase !== 'mortal') break;
         if (state.omenSeen && !lastOmenSeen) break;
+        if (state.boonOffer) break;
       }
       if (advanced) {
         updateStats();
@@ -1386,6 +2004,9 @@
         } else if (omenNew) {
           writeAutosave();
           showOmen();
+        } else if (state.boonOffer) {
+          writeAutosave();
+          showBoonOffer();
         } else {
           writeAutosave();
         }

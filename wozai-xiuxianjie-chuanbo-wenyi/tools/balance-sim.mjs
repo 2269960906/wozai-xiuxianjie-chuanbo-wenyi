@@ -27,6 +27,12 @@ export function playGame({ seed, difficulty, start = 'qinglan', order = BUILD_OR
   while (state.status === 'playing' && state.phase === 'mortal' && guard++ < 1200) {
     game.tick();
     if (state.status !== 'playing' || state.phase !== 'mortal') break;
+    if (state.boonOffer) {
+      const picked = game.chooseBoon(0);
+      if (!picked.ok) {
+        if (!game.stashBoon().ok) game.waiveBoon();
+      }
+    }
     if (state.day - lastBuyDay >= buyEvery) {
       let bought = false;
       for (const id of order) {

@@ -19,6 +19,7 @@
       <div class="top-right">
         <div class="top-actions">
           <button type="button" class="top-btn" id="openCultivators" title="修士境界（C）">修士</button>
+          <button type="button" class="top-btn" id="openBoons" title="机缘（B）">机缘<i class="top-badge" id="boonBadge" hidden>0</i></button>
           <button type="button" class="top-btn" id="openHelp" title="玩法指引（H）">帮助</button>
           <button type="button" class="top-btn" id="openSave" title="存档与疫种名（S）">存档</button>
         </div>
@@ -96,6 +97,7 @@
       <img class="menu-emblem" src="assets/pathogen-emblem.jpg" alt="" aria-hidden="true">
       <p class="menu-kicker">人界未宁，疫待其劫</p>
       <h2 class="menu-logo">我在修仙界<br>传播瘟疫</h2>
+      <p class="menu-qi" id="menuQi">灵气 0</p>
       <div class="menu-actions">
         <button type="button" class="menu-btn primary" id="menuStartBtn">开始游戏</button>
         <button type="button" class="menu-btn" id="menuSaveBtn">存档</button>
@@ -128,6 +130,7 @@
           <button type="button" class="btn-line" id="setupSeedRoll">随机</button>
         </div>
       </div>
+      <p class="setup-bonus" id="setupBonus" hidden></p>
       <p class="menu-note">同一种子与难度下，同样的操作会得到同样的结果。</p>
       <div class="menu-actions">
         <button type="button" class="menu-btn primary" id="setupGoBtn">确认出征</button>
@@ -157,12 +160,37 @@
         <input type="checkbox" id="reduceMotionChk">
       </label>
       <div class="setting-row">
-        <span>清除本机存档与设置</span>
+        <span>清除本机存档、设置与灵气</span>
         <button type="button" class="btn-line danger" id="clearDataBtn">清除</button>
       </div>
       <p class="save-msg" id="menuSettingsMsg" aria-live="polite"></p>
       <div class="menu-actions">
         <button type="button" class="menu-btn" id="settingsBackBtn">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="menu-layer" id="shopScreen" hidden>
+    <div class="menu-card menu-card-wide">
+      <h2 class="menu-logo small">商店</h2>
+      <p class="meta-qi-line">持有灵气 · <strong id="shopQi">0</strong></p>
+      <p class="saves-info">以灵气兑换机缘扩容与永久被动；兑换后自动收入仓库并装备，开局即生效。</p>
+      <div class="meta-list" id="shopList"></div>
+      <p class="save-msg" id="shopMsg" aria-live="polite"></p>
+      <div class="menu-actions">
+        <button type="button" class="menu-btn" id="shopBackBtn">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="menu-layer" id="vaultScreen" hidden>
+    <div class="menu-card menu-card-wide">
+      <h2 class="menu-logo small">仓库</h2>
+      <p class="meta-qi-line">持有灵气 · <strong id="vaultQi">0</strong></p>
+      <p class="vault-summary" id="vaultSummary"></p>
+      <div class="meta-list" id="vaultList"></div>
+      <div class="menu-actions">
+        <button type="button" class="menu-btn" id="vaultBackBtn">返回</button>
       </div>
     </div>
   </section>
@@ -374,6 +402,29 @@
     </div>
   </section>
 
+  <section class="boon-layer" id="boonLayer" hidden aria-label="机缘三选一">
+    <div class="boon-inner">
+      <header class="boon-head">
+        <p class="boon-kicker" id="boonKicker">机缘临身</p>
+        <h2 class="boon-title" id="boonTitle">三选一</h2>
+        <p class="boon-sub" id="boonSub"></p>
+      </header>
+      <div class="boon-cards" id="boonCards"></div>
+      <footer class="boon-foot">
+        <div class="boon-foot-info">
+          <span class="boon-left" id="boonWaiveLeft"></span>
+          <span class="boon-left" id="boonStashCount"></span>
+        </div>
+        <div class="boon-foot-actions">
+          <button type="button" class="btn-line" id="boonBackBtn" hidden>返回</button>
+          <button type="button" class="btn-line" id="boonStashBtn">暂存此机缘</button>
+          <button type="button" class="btn-line danger" id="boonWaiveBtn">放弃</button>
+        </div>
+      </footer>
+      <p class="boon-hint" id="boonHint" aria-live="polite"></p>
+    </div>
+  </section>
+
   <div class="modal-mask" id="evolveModal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="evolveTitle">
       <header class="modal-head">
@@ -396,6 +447,7 @@
       <h2 id="endingTitle"></h2>
       <p class="ending-text" id="endingText"></p>
       <div class="ending-stats" id="endingStats"></div>
+      <div class="ending-qi" id="endingQi" hidden></div>
       <button type="button" class="btn-primary" id="restartBtn">重开一局</button>
       <button type="button" class="menu-return" id="menuFromEndingBtn">返回山门</button>
     </div>
@@ -477,12 +529,16 @@
           <p>第 8 天起，天时（助疫）与人世（反制）事件会随机发生，浮条可点击关闭；顶部「天下快报」记录里程碑、事件与终局。</p>
         </section>
         <section>
+          <h3>机缘与灵气</h3>
+          <p>曾染疫地区数首次达到 1、5、10、15、20、25、30、35 时会触发「机缘」三选一：三张卡牌各可单独刷新一次（不消耗放弃机会），可择一入体，也可暂存待之后再择，或直接放弃（每局默认 2 次，可在山门商店以灵气提升上限）。机缘效果会随三界抉择带入天庭或地府，但按位面折减并在卡面标注。终局后按胜负、疫区覆盖、天数、难度与首通成就结算「灵气」；灵气在「山门 → 商店」兑换商品，已购商品自动收入「仓库」、可装备或卸下，开局时生效。</p>
+        </section>
+        <section>
           <h3>操作</h3>
-          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>C</kbd> 修士 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>Esc</kbd> 关闭弹层。</p>
+          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>B</kbd> 机缘 · <kbd>C</kbd> 修士 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>Esc</kbd> 关闭弹层。</p>
         </section>
         <section>
           <h3>存档</h3>
-          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效，或清除本机存档与设置。同一难度与种子下，同样的操作会得到同样的结果。</p>
+          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效，或清除本机存档、设置与灵气。同一难度与种子下，同样的操作会得到同样的结果。</p>
         </section>
       </div>
     </div>
@@ -501,9 +557,24 @@
     </div>
   </div>
 
+  <div class="modal-mask" id="boonsModal" hidden>
+    <div class="modal help-modal boons-modal" role="dialog" aria-modal="true" aria-labelledby="boonsTitle">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <h2 id="boonsTitle">机缘</h2>
+          <span class="boons-status" id="boonsStatus"></span>
+        </div>
+        <button type="button" class="modal-close" id="closeBoons" aria-label="关闭">×</button>
+      </header>
+      <div class="help-body boons-body" id="boonsBody"></div>
+    </div>
+  </div>
+
   <script src="src/data.js"></script>
   <script src="src/upgrades.js"></script>
   <script src="src/events.js"></script>
+  <script src="src/boons.js"></script>
+  <script src="src/meta.js"></script>
   <script src="src/engine.js"></script>
   <script src="src/render.js"></script>
   <script src="src/main.js"></script>

@@ -5,6 +5,24 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const Data = require('../src/data.js');
 const Engine = require('../src/engine.js');
+const BoonData = require('../src/boons.js');
+const MetaData = require('../src/meta.js');
+
+// 把前 count 个地区标记为曾染疫并填入少量病例（保持人口守恒），用于构造机缘里程碑
+function infectUpTo(state, count) {
+  let n = 0;
+  for (const r of state.regions) {
+    if (n >= count) break;
+    if (!r.infectedEver) {
+      const c = Math.min(100, r.S);
+      r.S -= c;
+      r.I += c;
+      r.infectedEver = true;
+    }
+    n++;
+  }
+  if (state.totalInfectedEver < 1000) state.totalInfectedEver = 1000;
+}
 
 function totals(state) {
   let S = 0, I = 0, R = 0, D = 0, pop = 0;
@@ -1102,4 +1120,541 @@ test('§5.8A3：v1 旧版存档载入时补齐初始修行状态', () => {
   assert.equal(loaded.exportSave().v, Engine.SAVE_VERSION);
   loaded.tick();
   assert.equal(loaded.state.day, 41);
+});
+
+test('§5.8C：机缘里程碑三选一、单卡刷新去重、暂存上限与放弃上限', () => {
+  const game = Engine.createGame({ seed: 7, difficulty: 'normal' });
+  game.start('qinglan');
+  assert.equal(game.state.boonOffer, null);
+  assert.equal(game.state.boonWaiveMax, Engine.BOON_WAIVE_BASE);
+  assert.equal(Engine.BOON_OPTION_COUNT, 3);
+  game.tick();
+  const offer = game.state.boonOffer;
+  assert.ok(offer, '首个疫区应触发机缘');
+  assert.equal(offer.milestone, 1);
+  assert.equal(offer.options.length, 3);
+  assert.equal(new Set(offer.options.map(o => o.id)).size, 3);
+  for (const o of offer.options) {
+    assert.ok(BoonData.byId[o.id]);
+    assert.equal(o.rerollsLeft, 1);
+  }
+  assert.deepEqual(game.state.boonMilestones, [1]);
+  assert.ok(game.state.news.some(n => n.kind === 'boon'));
+
+  // 待选未决时继续 tick 不叠加新机缘（界面层负责暂停）
+  const dayBefore = game.state.day;
+  game.tick();
+  assert.equal(game.state.day, dayBefore + 1);
+  assert.equal(game.state.boonOffer, offer);
+
+  // 单卡刷新：不消耗放弃次数、不与本次已有选项重复、每卡仅一次
+  const before = offer.options.map(o => o.id);
+  const rr = game.rerollBoon(0);
+  assert.equal(rr.ok, true);
+  assert.equal(rr.id, game.state.boonOffer.options[0].id);
+  assert.equal(before.includes(rr.id), false);
+  assert.equal(new Set(game.state.boonOffer.options.map(o => o.id)).size, 3);
+  assert.equal(game.state.boonOffer.options[0].rerollsLeft, 0);
+  assert.equal(game.state.boonOffer.options[1].rerollsLeft, 1);
+  assert.equal(game.state.boonOffer.options[2].rerollsLeft, 1);
+  const again = game.rerollBoon(0);
+  assert.equal(again.ok, false);
+  assert.equal(again.reason, 'noReroll');
+  assert.equal(game.rerollBoon(9).ok, false);
+  assert.equal(game.state.boonWaiveUsed, 0);
+  assert.equal(game.rerollBoon(1).ok, true);
+
+  // 暂存上限 3
+  const st = game.stashBoon();
+  assert.equal(st.ok, true);
+  assert.equal(game.state.boonStash.length, 1);
+  assert.equal(game.state.boonOffer, null);
+  assert.equal(game.stashBoon().ok, false);
+
+  infectUpTo(game.state, 5);
+  game.tick();
+  assert.equal(game.state.boonOffer.milestone, 5);
+  assert.equal(game.stashBoon().ok, true);
+  infectUpTo(game.state, 10);
+  game.tick();
+  assert.equal(game.state.boonOffer.milestone, 10);
+  assert.equal(game.stashBoon().ok, true);
+  infectUpTo(game.state, 15);
+  game.tick();
+  assert.equal(game.state.boonOffer.milestone, 15);
+  const full = game.stashBoon();
+  assert.equal(full.ok, false);
+  assert.equal(full.reason, 'stashFull');
+  assert.equal(game.state.boonStash.length, 3);
+
+  // 从暂存队列补择其一：写入 boons、移出队列、相位记为 mortal
+  const stashDef = BoonData.byId[game.state.boonStash[0].options[0].id];
+  const ch = game.chooseBoon(0, 0);
+  assert.equal(ch.ok, true);
+  assert.equal(game.state.boons.length, 1);
+  assert.equal(game.state.boons[0].id, stashDef.id);
+  assert.equal(game.state.boons[0].phase, 'mortal');
+  assert.equal(game.state.boonStash.length, 2);
+  assert.equal(game.chooseBoon(0, 9).ok, false);
+  // 暂存中的待选同样可单卡刷新一次
+  assert.equal(game.rerollBoon(0, 0).ok, true);
+  assert.equal(game.rerollBoon(0, 0).reason, 'noReroll');
+
+  // 放弃：默认每局 2 次，用尽后待选仍在，必须择一
+  assert.equal(game.waiveBoon().ok, true);
+  assert.equal(game.state.boonWaiveUsed, 1);
+  assert.equal(game.state.boonOffer, null);
+  infectUpTo(game.state, 20);
+  game.tick();
+  assert.equal(game.state.boonOffer.milestone, 20);
+  assert.equal(game.waiveBoon().ok, true);
+  assert.equal(game.state.boonWaiveUsed, 2);
+  infectUpTo(game.state, 25);
+  game.tick();
+  assert.equal(game.state.boonOffer.milestone, 25);
+  const w3 = game.waiveBoon();
+  assert.equal(w3.ok, false);
+  assert.equal(w3.reason, 'waive');
+  assert.ok(game.state.boonOffer, '放弃机会用尽后待选仍在');
+  assert.equal(game.chooseBoon(2).ok, true);
+  assert.equal(game.state.boons.length, 2);
+
+  // 天机借筹：选择时立刻提升本局放弃上限
+  const beforeMax = game.state.boonWaiveMax;
+  game.state.boonOffer = {
+    milestone: 25,
+    options: [{ id: 'tianji', rerollsLeft: 1 }, { id: 'lingxi', rerollsLeft: 1 }, { id: 'qingfeng', rerollsLeft: 1 }]
+  };
+  assert.equal(game.chooseBoon(0).ok, true);
+  assert.equal(game.state.boonWaiveMax, beforeMax + 1);
+  assert.equal(game.state.boonOffer, null);
+
+  // 唯一机缘不可重复持有，互斥机缘不可共存
+  game.state.boons.push({ id: 'taixu', day: game.state.day, phase: 'mortal' });
+  game.state.boonOffer = {
+    milestone: 25,
+    options: [{ id: 'taixu', rerollsLeft: 1 }, { id: 'youquan', rerollsLeft: 1 }, { id: 'lingxi', rerollsLeft: 1 }]
+  };
+  assert.equal(game.chooseBoon(0).reason, 'owned');
+  assert.equal(game.chooseBoon(1).reason, 'excluded');
+  const lingxiBefore = game.state.boons.filter(b => b.id === 'lingxi').length;
+  assert.equal(game.chooseBoon(2).ok, true);
+  assert.equal(game.state.boons.filter(b => b.id === 'lingxi').length, lingxiBefore + 1, '可叠加机缘可重复获得');
+});
+
+test('§5.8C：机缘效果生效、位面折减与修士干涉', () => {
+  const base = Engine.createGame({ seed: 42, difficulty: 'normal' });
+  const raw = base.exportSave();
+  const slowed = JSON.parse(JSON.stringify(raw));
+  slowed.state.boons = [{ id: 'duanmai', day: 0, phase: 'mortal' }];
+  const g0 = Engine.loadGame(raw);
+  const g1 = Engine.loadGame(slowed);
+  const init0 = g0.state.cultivators[0].progress;
+  const init1 = g1.state.cultivators[0].progress;
+  g0.tick();
+  g1.tick();
+  const d0 = g0.state.cultivators[0].progress - init0;
+  const d1 = g1.state.cultivators[0].progress - init1;
+  assert.ok(d0 > 0);
+  assert.ok(Math.abs(d1 / d0 - 0.92) < 1e-9, `修士修行应减缓 8%：${d1 / d0}`);
+  assert.ok(Math.abs(g1.state.modifiers.cultivationSlow - 0.08) < 1e-9);
+
+  const full = Engine.createGame({ seed: 42, difficulty: 'normal' });
+  const sraw = full.exportSave();
+  for (const r of sraw.state.regions) r.infectedEver = true;
+  sraw.state.phase = 'choice';
+  sraw.state.boons = [
+    { id: 'lingxi', day: 0, phase: 'mortal' },
+    { id: 'qingfeng', day: 0, phase: 'mortal' },
+    { id: 'duanmai', day: 0, phase: 'mortal' },
+    { id: 'wangsheng', day: 0, phase: 'mortal' }
+  ];
+  const g = Engine.loadGame(sraw);
+  assert.ok(Math.abs(g.state.modifiers.dnaMult - 0.10) < 1e-9);
+  assert.ok(Math.abs(g.state.modifiers.airSpreadMult - 0.15) < 1e-9);
+  assert.ok(Math.abs(g.state.modifiers.cultivationSlow - 0.08) < 1e-9);
+  assert.ok(Math.abs(g.state.modifiers.cureSlow - 0.06) < 1e-9);
+  assert.equal(g.state.attributes.infectivity, Engine.constants.BASE_ATTRIBUTES.infectivity);
+
+  assert.equal(g.chooseRealm('heaven'), true);
+  assert.ok(Math.abs(g.state.modifiers.dnaMult - 0.10) < 1e-9, '资源类不折减');
+  assert.ok(Math.abs(g.state.modifiers.airSpreadMult - 0.075) < 1e-9, '传播类天庭折减 50%');
+  assert.ok(Math.abs(g.state.modifiers.cultivationSlow - 0.024) < 1e-9, '修士干涉天庭折减 30%');
+  assert.ok(Math.abs(g.state.modifiers.cureSlow - 0.03) < 1e-9);
+
+  const g2 = Engine.loadGame(sraw);
+  assert.equal(g2.chooseRealm('underworld'), true);
+  assert.ok(Math.abs(g2.state.modifiers.dnaMult - 0.10) < 1e-9);
+  assert.ok(Math.abs(g2.state.modifiers.airSpreadMult - 0.075) < 1e-9);
+  assert.ok(Math.abs(g2.state.modifiers.cultivationSlow - 0.024) < 1e-9);
+
+  // 属性叠加型机缘：进入位面后 attributes 同步更新（taixu: infectivity +0.15 -> 天庭 +0.075）
+  const traw = JSON.parse(JSON.stringify(sraw));
+  traw.state.boons = [{ id: 'taixu', day: 0, phase: 'mortal' }];
+  const g3 = Engine.loadGame(traw);
+  assert.ok(Math.abs(g3.state.attributes.infectivity - (Engine.constants.BASE_ATTRIBUTES.infectivity + 0.15)) < 1e-9);
+  g3.chooseRealm('heaven');
+  assert.ok(Math.abs(g3.state.attributes.infectivity - (Engine.constants.BASE_ATTRIBUTES.infectivity + 0.075)) < 1e-9);
+  assert.ok(Math.abs(g3.state.modifiers.airSpreadMult - 0.075) < 1e-9);
+  assert.ok(Math.abs(g3.state.modifiers.seaSpreadMult - 0.075) < 1e-9);
+  assert.ok(Math.abs(g3.state.modifiers.landSpreadMult - 0.075) < 1e-9);
+});
+
+test('§5.8C：机缘独立随机流、同种子同操作可复现', () => {
+  function scenario() {
+    const game = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+    game.start('qinglan');
+    game.tick();
+    assert.ok(game.state.boonOffer);
+    game.rerollBoon(0);
+    game.chooseBoon(1);
+    for (let i = 0; i < 20; i++) game.tick();
+    return game;
+  }
+  const a = scenario();
+  const b = scenario();
+  assert.equal(a.toJSON(), b.toJSON());
+
+  // 只刷新/暂存不改变传播、事件与修行随机流
+  const base = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  base.start('qinglan');
+  base.tick();
+  const other = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  other.start('qinglan');
+  other.tick();
+  other.rerollBoon(0);
+  other.rerollBoon(1);
+  other.stashBoon();
+  const baseSaved = base.exportSave();
+  const otherSaved = other.exportSave();
+  assert.equal(otherSaved.state.rngState, baseSaved.state.rngState);
+  assert.equal(otherSaved.state.eventRngState, baseSaved.state.eventRngState);
+  assert.equal(otherSaved.state.cultivationRngState, baseSaved.state.cultivationRngState);
+  assert.notEqual(otherSaved.state.boonRngState, baseSaved.state.boonRngState);
+  assert.deepEqual(
+    otherSaved.state.regions.map(r => [r.S, r.I, r.R, r.D]),
+    baseSaved.state.regions.map(r => [r.S, r.I, r.R, r.D])
+  );
+});
+
+test('§5.8C：八档里程碑各触发一次，全境染疫后不再触发', () => {
+  assert.deepEqual(Engine.BOON_MILESTONES, [1, 5, 10, 15, 20, 25, 30, 35]);
+  const game = Engine.createGame({ seed: 3, difficulty: 'normal' });
+  game.state.totalInfectedEver = 1000;
+  const msSeen = [];
+  for (const ms of Engine.BOON_MILESTONES) {
+    infectUpTo(game.state, ms);
+    game.tick();
+    assert.ok(game.state.boonOffer, `里程碑 ${ms} 应触发`);
+    assert.equal(game.state.boonOffer.milestone, ms);
+    msSeen.push(game.state.boonOffer.milestone);
+    const res = game.chooseBoon(0);
+    assert.equal(res.ok, true);
+    assert.equal(game.state.boonOffer, null);
+  }
+  assert.deepEqual(msSeen, Engine.BOON_MILESTONES);
+  assert.equal(game.state.boons.length, 8);
+  assert.equal(game.state.status, 'playing');
+  // 36 个地区：已无新里程碑
+  infectUpTo(game.state, 36);
+  game.tick();
+  assert.equal(game.state.boonOffer, null);
+  // 37 个地区：进入三界抉择，不再触发机缘
+  infectUpTo(game.state, 37);
+  game.tick();
+  assert.equal(game.state.phase, 'choice');
+  assert.equal(game.state.boonOffer, null);
+});
+
+test('§5.8C：机缘状态随存档往返、坏档被拒绝、v2 旧档兼容', () => {
+  const game = Engine.createGame({ seed: 99, difficulty: 'normal' });
+  game.state.totalInfectedEver = 1000;
+  infectUpTo(game.state, 1);
+  game.tick();
+  assert.equal(game.stashBoon().ok, true);
+  infectUpTo(game.state, 5);
+  game.tick();
+  assert.ok(game.state.boonOffer);
+  assert.equal(game.rerollBoon(0).ok, true);
+  assert.equal(game.rerollBoon(2).ok, true);
+  assert.equal(game.chooseBoon(1).ok, true);
+  infectUpTo(game.state, 10);
+  game.tick();
+  assert.ok(game.state.boonOffer);
+
+  const good = JSON.parse(JSON.stringify(game.exportSave()));
+  const loaded = Engine.loadGame(good);
+  assert.equal(loaded.toJSON(), game.toJSON());
+  assert.equal(loaded.state.boons.length, 1);
+  assert.equal(loaded.state.boonStash.length, 1);
+  assert.ok(loaded.state.boonOffer);
+  for (let i = 0; i < 5; i++) { game.tick(); loaded.tick(); }
+  assert.equal(loaded.toJSON(), game.toJSON());
+
+  const target = Engine.createGame({ seed: 5 });
+  target.start('liuli');
+  const before = target.toJSON();
+  const targetRef = target.state;
+  function reject(mutator, label) {
+    const bad = mutator(JSON.parse(JSON.stringify(good)));
+    assert.throws(() => target.loadState(bad), /存档/, `应拒绝：${label}`);
+    assert.equal(target.toJSON(), before, `拒绝后不应改变：${label}`);
+    assert.equal(target.state, targetRef);
+  }
+  reject(s => { delete s.state.boonRngState; return s; }, '机缘随机状态缺失');
+  reject(s => { s.state.boonRngState = 0; return s; }, '机缘随机状态为 0');
+  reject(s => { s.state.qiSettled = 'no'; return s; }, '灵气结算标记非布尔');
+  reject(s => { s.state.metaStartDna = -1; return s; }, '灵气开局加成为负');
+  reject(s => { s.state.metaDnaMult = NaN; return s; }, '灵气 DNA 加成非法');
+  reject(s => { s.state.boonWaiveMax = 1; return s; }, '放弃上限低于基础');
+  reject(s => { s.state.boonWaiveUsed = s.state.boonWaiveMax + 1; return s; }, '放弃次数超限');
+  reject(s => { s.state.boons = 'bad'; return s; }, '机缘列表非数组');
+  reject(s => { s.state.boons.push({ id: 'nope', day: 0, phase: 'mortal' }); return s; }, '未知机缘');
+  reject(s => { s.state.boons[0].day = s.state.day + 1; return s; }, '机缘天数越界');
+  reject(s => { s.state.boons[0].phase = 'limbo'; return s; }, '机缘位面非法');
+  reject(s => { s.state.boons = [{ id: 'taixu', day: 0, phase: 'mortal' }, { id: 'taixu', day: 0, phase: 'mortal' }]; return s; }, '唯一机缘重复');
+  reject(s => { s.state.boons = [{ id: 'taixu', day: 0, phase: 'mortal' }, { id: 'youquan', day: 0, phase: 'mortal' }]; return s; }, '互斥机缘并存');
+  reject(s => { s.state.boonMilestones = [2]; return s; }, '里程碑非法');
+  reject(s => { s.state.boonMilestones = [1, 1]; return s; }, '里程碑重复');
+  reject(s => { delete s.state.boonMilestones; return s; }, '里程碑缺失');
+  reject(s => { delete s.state.boonOffer; return s; }, '待选机缘字段缺失');
+  reject(s => { s.state.boonOffer.milestone = 2; return s; }, '待选里程碑非法');
+  reject(s => { s.state.boonOffer.options.pop(); return s; }, '待选选项数量不符');
+  reject(s => { s.state.boonOffer.options[1].id = s.state.boonOffer.options[0].id; return s; }, '待选选项重复');
+  reject(s => { s.state.boonOffer.options[0].id = 'nope'; return s; }, '待选未知机缘');
+  reject(s => { s.state.boonOffer.options[0].rerollsLeft = 2; return s; }, '刷新次数越界');
+  reject(s => { s.state.boonStash = 'bad'; return s; }, '暂存非数组');
+  reject(s => {
+    s.state.boonStash.push(
+      JSON.parse(JSON.stringify(s.state.boonOffer)),
+      JSON.parse(JSON.stringify(s.state.boonOffer)),
+      JSON.parse(JSON.stringify(s.state.boonOffer))
+    );
+    return s;
+  }, '暂存超限');
+
+  // v2 旧档：缺机缘字段时按种子初始化，并标记已经过的里程碑，不补触发历史机缘
+  const v2 = JSON.parse(JSON.stringify(good));
+  v2.v = 2;
+  delete v2.state.boonRngState;
+  delete v2.state.boons;
+  delete v2.state.boonMilestones;
+  delete v2.state.boonOffer;
+  delete v2.state.boonStash;
+  delete v2.state.boonWaiveMax;
+  delete v2.state.boonWaiveUsed;
+  delete v2.state.metaStartDna;
+  delete v2.state.metaDnaMult;
+  delete v2.state.qiSettled;
+  const old = Engine.loadGame(v2);
+  assert.equal(old.state.boons.length, 0);
+  assert.equal(old.state.boonStash.length, 0);
+  assert.equal(old.state.boonOffer, null);
+  assert.deepEqual(old.state.boonMilestones, [1, 5, 10]);
+  assert.equal(old.state.boonWaiveMax, Engine.BOON_WAIVE_BASE);
+  assert.equal(old.state.boonWaiveUsed, 0);
+  assert.equal(old.state.metaDnaMult, 0);
+  assert.equal(old.exportSave().v, Engine.SAVE_VERSION);
+  old.tick();
+  assert.equal(old.state.boonOffer, null, '旧档不应补触发已过的里程碑');
+
+  // 可叠加机缘允许同 id 多条
+  const stack = JSON.parse(JSON.stringify(good));
+  stack.state.boons = [{ id: 'lingxi', day: 0, phase: 'mortal' }, { id: 'lingxi', day: 0, phase: 'mortal' }];
+  stack.state.boonOffer = null;
+  const gs = Engine.loadGame(stack);
+  assert.ok(Math.abs(gs.state.modifiers.dnaMult - 0.20) < 1e-9);
+});
+
+test('§5.8A2：灵气商店、仓库装备、旧数据清洗与开局加成', () => {
+  assert.equal(MetaData.STORAGE_KEY, 'pandemic-web-meta');
+  const empty = MetaData.sanitize(null);
+  assert.deepEqual(empty, { v: 1, qi: 0, owned: {}, equipped: {}, firstWins: {}, wins: 0, runs: 0 });
+  const itemIds = MetaData.SHOP_ITEMS.map(i => i.id);
+  assert.equal(new Set(itemIds).size, itemIds.length);
+  assert.ok(itemIds.includes('boon_waive'));
+  const waiveItem = MetaData.getItem('boon_waive');
+  assert.equal(waiveItem.name, '机缘·放弃机会上限 +1');
+  assert.deepEqual(waiveItem.effect, { type: 'boonWaiveMax', value: 1 });
+  assert.equal(waiveItem.prices.length, 3);
+
+  const dirty = MetaData.sanitize({
+    v: 99, qi: -5,
+    owned: { boon_waive: 99, start_dna: 1, unknown: 3, dna_gain: 0 },
+    equipped: { boon_waive: false },
+    firstWins: { normal: true, easy: 'yes', hard: false },
+    wins: -2, runs: 3
+  });
+  assert.equal(dirty.qi, 0);
+  assert.equal(dirty.owned.boon_waive, 3);
+  assert.equal(dirty.owned.start_dna, 1);
+  assert.equal(dirty.owned.dna_gain, undefined);
+  assert.equal(dirty.owned.unknown, undefined);
+  assert.equal(dirty.equipped.boon_waive, false);
+  assert.equal(dirty.equipped.start_dna, true);
+  assert.deepEqual(dirty.firstWins, { normal: true });
+  assert.equal(dirty.wins, 0);
+  assert.equal(dirty.runs, 3);
+
+  const meta = MetaData.sanitize({ qi: 120 });
+  assert.equal(MetaData.canBuy(meta, 'boon_waive').ok, true);
+  const b1 = MetaData.buy(meta, 'boon_waive');
+  assert.equal(b1.ok, true);
+  assert.equal(b1.price, 40);
+  assert.equal(meta.qi, 80);
+  assert.equal(meta.owned.boon_waive, 1);
+  assert.equal(meta.equipped.boon_waive, true);
+  const b2 = MetaData.buy(meta, 'boon_waive');
+  assert.equal(b2.price, 70);
+  assert.equal(meta.qi, 10);
+  const b3 = MetaData.buy(meta, 'boon_waive');
+  assert.equal(b3.ok, false);
+  assert.equal(b3.reason, 'qi');
+  meta.qi = 1000;
+  const b4 = MetaData.buy(meta, 'boon_waive');
+  assert.equal(b4.price, 110);
+  assert.equal(MetaData.buy(meta, 'boon_waive').reason, 'maxed');
+  assert.deepEqual(MetaData.computeBonuses(meta), { boonWaiveMax: 3, startDna: 0, dnaMult: 0 });
+  assert.equal(MetaData.setEquipped(meta, 'boon_waive', false), true);
+  assert.deepEqual(MetaData.computeBonuses(meta), { boonWaiveMax: 0, startDna: 0, dnaMult: 0 });
+  assert.equal(MetaData.setEquipped(meta, 'none', true), false);
+  MetaData.setEquipped(meta, 'boon_waive', true);
+
+  const rich = MetaData.sanitize({ qi: 1000 });
+  MetaData.buy(rich, 'start_dna');
+  MetaData.buy(rich, 'start_dna');
+  MetaData.buy(rich, 'dna_gain');
+  const bonuses = MetaData.computeBonuses(rich);
+  assert.deepEqual(bonuses, { boonWaiveMax: 0, startDna: 10, dnaMult: 0.08 });
+  assert.equal(MetaData.summarizeBonuses(bonuses), '开局 DNA +10 · DNA 获取 +8%');
+
+  const game = Engine.createGame({ seed: 1, difficulty: 'normal', meta: rich });
+  assert.equal(game.state.metaStartDna, 10);
+  assert.equal(game.state.metaDnaMult, 0.08);
+  assert.equal(game.state.dna, Engine.DIFFICULTIES.normal.startDna + 10);
+  assert.equal(game.state.boonWaiveMax, Engine.BOON_WAIVE_BASE);
+  assert.ok(Math.abs(game.state.modifiers.dnaMult - 0.08) < 1e-9);
+  assert.equal(game.setDifficulty('hard'), true);
+  assert.equal(game.state.dna, Engine.DIFFICULTIES.hard.startDna + 10);
+
+  MetaData.setEquipped(rich, 'start_dna', false);
+  MetaData.setEquipped(rich, 'dna_gain', false);
+  const plain = Engine.createGame({ seed: 1, difficulty: 'normal', meta: rich });
+  assert.equal(plain.state.metaStartDna, 0);
+  assert.equal(plain.state.dna, Engine.DIFFICULTIES.normal.startDna);
+  assert.equal(plain.state.modifiers.dnaMult, 0);
+
+  // 放弃上限货品叠加后写入开局 state，本局放弃次数实际扩容
+  const waiveMeta = MetaData.sanitize({ qi: 1000 });
+  MetaData.buy(waiveMeta, 'boon_waive');
+  MetaData.buy(waiveMeta, 'boon_waive');
+  const wg = Engine.createGame({ seed: 1, difficulty: 'normal', meta: waiveMeta });
+  assert.equal(wg.state.boonWaiveMax, Engine.BOON_WAIVE_BASE + 2);
+  wg.state.totalInfectedEver = 1000;
+  infectUpTo(wg.state, 1); wg.tick();
+  assert.equal(wg.waiveBoon().ok, true);
+  infectUpTo(wg.state, 5); wg.tick();
+  assert.equal(wg.waiveBoon().ok, true);
+  infectUpTo(wg.state, 10); wg.tick();
+  assert.equal(wg.waiveBoon().ok, true);
+  assert.equal(wg.state.boonWaiveUsed, 3);
+  infectUpTo(wg.state, 15); wg.tick();
+  assert.equal(wg.waiveBoon().ok, true);
+  assert.equal(wg.state.boonWaiveUsed, 4);
+  infectUpTo(wg.state, 20); wg.tick();
+  assert.equal(wg.waiveBoon().ok, false);
+});
+
+test('§5.8A2：灵气结算公式、首胜成就、幂等标记与存档往返', () => {
+  const game = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  assert.equal(game.computeQi({}).qi, 0);
+  assert.equal(game.markQiSettled(), false, '进行中的对局不可结算');
+  const raw = game.exportSave();
+  for (const r of raw.state.regions) r.infectedEver = true;
+  raw.state.status = 'won';
+  raw.state.ending = 'purge';
+  raw.state.endingDay = 300;
+  raw.state.day = 300;
+  raw.state.qiSettled = false;
+  const won = Engine.loadGame(raw);
+  const first = won.computeQi({ firstWins: {} });
+  assert.equal(first.won, true);
+  assert.equal(first.firstWin, true);
+  assert.equal(first.qi, 50 + 37 * 2 + Math.round((1000 - 300) * 0.04) + 25);
+  assert.equal(first.qi, 177);
+  assert.equal(first.breakdown.everCount, 37);
+  assert.equal(first.breakdown.firstWinBonus, 25);
+  const repeat = won.computeQi({ firstWins: { normal: true } });
+  assert.equal(repeat.firstWin, false);
+  assert.equal(repeat.qi, 152);
+  assert.equal(won.markQiSettled(), true);
+  assert.equal(won.markQiSettled(), false);
+  const saved = Engine.loadGame(won.exportSave());
+  assert.equal(saved.state.qiSettled, true);
+
+  const easyRaw = JSON.parse(JSON.stringify(raw));
+  easyRaw.state.difficulty = 'easy';
+  const easy = Engine.loadGame(easyRaw);
+  assert.equal(easy.computeQi({}).qi, Math.round(152 * 0.7) + 25);
+  assert.equal(easy.computeQi({}).qi, 131);
+  const hardRaw = JSON.parse(JSON.stringify(raw));
+  hardRaw.state.difficulty = 'hard';
+  const hard = Engine.loadGame(hardRaw);
+  assert.equal(hard.computeQi({}).qi, Math.round(152 * 1.4) + 25);
+
+  const lossRaw = JSON.parse(JSON.stringify(raw));
+  lossRaw.state.status = 'lost';
+  lossRaw.state.ending = 'cure';
+  lossRaw.state.day = 200;
+  lossRaw.state.endingDay = 200;
+  const loss = Engine.loadGame(lossRaw);
+  assert.equal(loss.computeQi({}).qi, Math.round((8 + 37) * 0.35));
+  const partial = JSON.parse(JSON.stringify(lossRaw));
+  partial.state.regions.forEach((r, i) => { if (i >= 20) r.infectedEver = false; });
+  const pl = Engine.loadGame(partial);
+  assert.equal(pl.computeQi({}).qi, Math.round((8 + 20) * 0.35));
+  const sc = Engine.computeQiSettlement(pl.state, null);
+  assert.equal(sc.qi, Math.round(28 * 0.35));
+  assert.equal(sc.won, false);
+  assert.equal(sc.firstWin, false);
+});
+
+test('§5.8C / §5.8A2：机缘池与商店数据结构完整（可扩展数据表）', () => {
+  assert.ok(BoonData.BOONS.length >= 18);
+  const ids = new Set();
+  const cats = Object.keys(BoonData.CATEGORIES);
+  const rarityKeys = Object.keys(BoonData.RARITIES);
+  const modKeys = ['infectivity', 'severity', 'lethality', 'recoveryMult', 'deathMult', 'landSpreadMult',
+    'airSpreadMult', 'seaSpreadMult', 'dnaMult', 'envFlat', 'wealthBonus', 'cureSlow', 'waning', 'cultivationSlow', 'waivePlus'];
+  for (const b of BoonData.BOONS) {
+    assert.equal(typeof b.id, 'string');
+    assert.equal(ids.has(b.id), false, `id 重复：${b.id}`);
+    ids.add(b.id);
+    assert.ok(rarityKeys.includes(b.rarity), b.id);
+    assert.ok(cats.includes(b.category), b.id);
+    assert.equal(b.tier, BoonData.RARITIES[b.rarity].tier, b.id);
+    assert.ok(b.name && b.desc && b.art, b.id);
+    assert.ok(b.effects && Object.keys(b.effects).length > 0, b.id);
+    for (const k of Object.keys(b.effects)) assert.ok(modKeys.includes(k), `${b.id} 未知效果 ${k}`);
+    assert.ok(b.decay && typeof b.decay.heaven === 'number' && typeof b.decay.underworld === 'number', b.id);
+    assert.ok(b.decay.heaven > 0 && b.decay.heaven <= 1 && b.decay.underworld > 0 && b.decay.underworld <= 1, b.id);
+    if (b.excludes) for (const ex of b.excludes) assert.ok(BoonData.byId[ex], `${b.id} 互斥引用未知 ${ex}`);
+    assert.ok(Array.isArray(b.tags) && b.tags.length > 0, b.id);
+  }
+  for (const r of rarityKeys) assert.ok(BoonData.RARITIES[r].weight > 0);
+  for (const c of cats) assert.ok(BoonData.CATEGORIES[c].name && BoonData.CATEGORIES[c].color);
+  assert.ok(BoonData.BOONS.some(b => b.rarity === 'fan'));
+  assert.ok(BoonData.BOONS.some(b => b.rarity === 'ling'));
+  assert.ok(BoonData.BOONS.some(b => b.rarity === 'xian'));
+
+  const shopIds = new Set();
+  for (const item of MetaData.SHOP_ITEMS) {
+    assert.equal(shopIds.has(item.id), false);
+    shopIds.add(item.id);
+    assert.ok(item.name && item.desc && item.art);
+    assert.ok(Array.isArray(item.prices) && item.prices.length >= 1);
+    assert.ok(['passive', 'consumable', 'unlock', 'cosmetic', 'boon'].includes(item.category), item.id);
+    assert.ok(['boonWaiveMax', 'startDna', 'dnaMult'].includes(item.effect.type), item.id);
+    assert.ok(item.effect.value > 0);
+  }
 });
