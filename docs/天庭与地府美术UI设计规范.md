@@ -104,7 +104,7 @@
 
 | 项 | 建议值 |
 | --- | --- |
-| 运行资产文件名 | `pandemic-web/assets/heaven-map.jpg`、`pandemic-web/assets/underworld-map.jpg`（JPG 质量 78–82，单张 ≤300 KB，去水印角标） |
+| 运行资产文件名 | `wozai-xiuxianjie-chuanbo-wenyi/assets/heaven-map.jpg`、`wozai-xiuxianjie-chuanbo-wenyi/assets/underworld-map.jpg`（JPG 质量 78–82，单张 ≤300 KB，去水印角标） |
 | 坐标锚点 | 1000×551 逻辑坐标，构图带 y∈[120,430]，上下缘安全区 12%（§4） |
 | CSS 变量 | §2 的 `heaven-*` / `nether-*` 组直接追加进 `styles.css :root` 或分节注释块 |
 | 状态色 | §3 表映射到 render.js 分支色，不改 `--infect/--cure/--alert` 原值 |

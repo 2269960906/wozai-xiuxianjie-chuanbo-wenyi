@@ -1,6 +1,6 @@
 Add-Type -AssemblyName System.Drawing
-$src = 'D:\agent workplace\pandemic-web\assets\world-map-src.png'
-$out = 'D:\agent workplace\pandemic-web\assets\world-map.jpg'
+$src = 'D:\agent workplace\wozai-xiuxianjie-chuanbo-wenyi\assets\world-map-src.png'
+$out = 'D:\agent workplace\wozai-xiuxianjie-chuanbo-wenyi\assets\world-map.jpg'
 $img = [System.Drawing.Image]::FromFile($src)
 $W = $img.Width; $H = $img.Height
 Write-Output ("orig=" + $W + "x" + $H)

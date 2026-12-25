@@ -1,7 +1,7 @@
 const fontkit = require('fontkit');
 const fs = require('fs');
 const path = require('path');
-const root = 'D:/agent workplace/pandemic-web';
+const root = 'D:/agent workplace/wozai-xiuxianjie-chuanbo-wenyi';
 const files = ['index.html'];
 for (const d of ['src', 'tests', 'tools']) {
   const abs = path.join(root, d);

@@ -1,10 +1,10 @@
-// 重跑字体子集：扫描 pandemic-web 实际用字 ∪ 旧子集已收录字符，生成 4 个 woff2
+// 重跑字体子集：扫描 wozai-xiuxianjie-chuanbo-wenyi 实际用字 ∪ 旧子集已收录字符，生成 4 个 woff2
 const fontkit = require('fontkit');
 const subsetFont = require('subset-font');
 const fs = require('fs');
 const path = require('path');
 
-const root = 'D:/agent workplace/pandemic-web';
+const root = 'D:/agent workplace/wozai-xiuxianjie-chuanbo-wenyi';
 const jobs = [
   { src: 'originals/MaShanZheng-Regular.ttf', out: 'MaShanZheng-subset.woff2' },
   { src: 'originals/LXGWWenKai-Regular.ttf', out: 'LXGWWenKai-Regular-subset.woff2' },

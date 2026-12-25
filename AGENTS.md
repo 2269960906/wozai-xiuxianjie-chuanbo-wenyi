@@ -181,7 +181,7 @@ State {
 
 ### 5.7 已完成实现速查（M4–M5 / M4.5，2026-12-24~25）
 
-- 文件：`pandemic-web/src/events.js`（15 个原创玄幻随机事件，`tone` 从瘟疫视角：`boon` 助疫 / `bane` 反制，含权重、`minDay`、`requires`、延时 `effects`+`duration` 或即时 `instant`）。
+- 文件：`wozai-xiuxianjie-chuanbo-wenyi/src/events.js`（15 个原创玄幻随机事件，`tone` 从瘟疫视角：`boon` 助疫 / `bane` 反制，含权重、`minDay`、`requires`、延时 `effects`+`duration` 或即时 `instant`）。
 - 难度（`DIFFICULTIES`）：简单 / 普通 / 困难，初始 DNA 25 / 15 / 10、DNA 获取 ×1.25 / 1.0 / 0.9、警觉 ×0.85 / 1.0 / 1.05、解药 ×0.8 / 1.0 / 1.05；开局后不可改。`CURE_BASE_RATE = 4.8`。
 - 事件触发：独立事件 RNG 流（不扰动传播随机序列），第 8 天起每日 4.5% 概率、冷却 10 天、同事件不连续；新增`openFrontier`条件避免封关后被走私事件绕过。
 - 新闻/事件记录：`state.news`（里程碑 `milestone` / 事件 `event` / 结局 `ending`，上限 120，里程碑用 `newsSeen` 去重）、`state.eventLog`（上限 80）。
@@ -194,7 +194,7 @@ State {
 - **提示与帮助**：顶栏「帮助」「存档」按钮 + 动态提示条（未开局/有可买升级/解药已启动/终局）；快捷键 Space 暂停、1/2/3 调速、E 三系进化、S 存档、H 帮助、Esc 关弹层（输入框聚焦时不触发）；帮助弹层含终局/开局/三系进化/三属性/防疫与解药/突发事件/操作/存档 8 节。
 - **移动端/触屏**：`(pointer: coarse)` 或 touch 指针时节点半径下限 7px、命中半径 ≥22px（额外 +14px）、地图标签字号 ≥10px；390×844 顶栏改为品牌+按钮一行、时间控制一行；帮助/存档弹层贴底可滚动，输入框字号 16px 防 iOS 缩放。
 - **平衡（500 局/档，种子 1000+i*7919，起点轮换 qinglan/liuli/beishuang）**：简单胜率 100%（均 222 天）、普通 64.8%（purge 324 / cure 176，均 224 天）、困难 21.0%（cure 395 / purge 105，均 248 天）；NaN=0、死循环=0、无死局。`node tools/balance-sim.mjs` 可复跑（可 `--json`）。
-- **字体子集（M4.5 第一步）**：`pandemic-web/fonts/` 下 4 个 woff2（MaShanZheng-subset 365KB、LXGWWenKai-Regular/Medium 各 ~216KB、NotoSansSC-subset 265KB），按 index.html + src/*.js 实际用字（994 字符）用 `subset-font` 子集化；Noto 变量轴固定为 wght 400–700（默认 400）；`styles.css` 顶部 `@font-face` 相对引用，`file://` 双击打开实测 4 个字体全部 `loaded`、0 报错、缺字 0（MaShanZheng 缺少量符号/生僻字自动回退 WenKai）；`document.fonts.ready` 后重绘地图标签。原图 `world-map-src.png` 已移至 `design/`；运行素材 assets 268KB + fonts ~1.09MB ≈ 1.36MB（≤4 MB）。
+- **字体子集（M4.5 第一步）**：`wozai-xiuxianjie-chuanbo-wenyi/fonts/` 下 4 个 woff2（MaShanZheng-subset 365KB、LXGWWenKai-Regular/Medium 各 ~216KB、NotoSansSC-subset 265KB），按 index.html + src/*.js 实际用字（994 字符）用 `subset-font` 子集化；Noto 变量轴固定为 wght 400–700（默认 400）；`styles.css` 顶部 `@font-face` 相对引用，`file://` 双击打开实测 4 个字体全部 `loaded`、0 报错、缺字 0（MaShanZheng 缺少量符号/生僻字自动回退 WenKai）；`document.fonts.ready` 后重绘地图标签。原图 `world-map-src.png` 已移至 `design/`；运行素材 assets 268KB + fonts ~1.09MB ≈ 1.36MB（≤4 MB）。
 - **起点门禁**：入局后未点选「零号疫区」前，倍速按钮（1×/2×/3×）禁用、暂停保持激活；`setSpeed` 对 `s > 0` 且未选起点时强制回落 `0` 并提示「尚未择定零号疫区」，`frame` 仅在 `speed > 0 && state.status === 'playing' && state.startRegion` 时推进天数；选起点后才自动 1× 推进。
 - **启动页/主菜单**：按 §5.8A 落地「标题页 → 主菜单 → 举疫旗 → 入局」；修复 `.gate/.menu-layer` 的 `display:flex` 覆盖 `hidden` 导致隐藏层拦截画布点击的样式问题（补 `.gate[hidden], .menu-layer[hidden] { display: none; }`）。
 - 测试：`node --test tests/engine.test.mjs` 共 31 项全过（含 M4 事件/快报/难度/四种结局/免疫逃逸，M5 改名/存档逐位往返/事件 RNG 同步/五类状态往返/约 40 种坏档拒绝且不伤当前局）；无头 Chrome 实测 1366×900、390×844（触摸模拟）、1920×1080 均无报错、无横向溢出；自动存档续玩、导出导入、结局清档、新开新局、快捷键、触屏偏移命中均实测通过。
@@ -229,7 +229,7 @@ State {
 
 | 线 | 职责 | 拥有文件 | 不碰 |
 | --- | --- | --- | --- |
-| 玩法 | 规则、数值、系统设计、里程碑规划、总纲维护 | 本文件 §5.8 与 backlog、`docs/` 设计文档 | `pandemic-web/` 代码 |
+| 玩法 | 规则、数值、系统设计、里程碑规划、总纲维护 | 本文件 §5.8 与 backlog、`docs/` 设计文档 | `wozai-xiuxianjie-chuanbo-wenyi/` 代码 |
 | 主推进 | 功能实现、修 bug、存档、单测、平衡 | `src/engine.js`、`src/main.js`、`tests/`、`tools/`、`index.html` 结构 | `styles.css`、`render.js` 视觉层 |
 | 美术 | 视觉资产、皮肤、字体子集、底图与坐标、启动页/主菜单 UI | `src/styles.css`、`src/render.js`、`fonts/`、`assets/`、`design/` | `engine.js` 逻辑 |
 
@@ -241,12 +241,12 @@ State {
 
 | 项 | 现状 |
 | --- | --- |
-| 是否开工、交付时间 | 已开工（2026-12-24），M0–M5、M4.5 字体子集、§5.8A 启动页/主菜单与 §5.8B 三界抉择（人界全地区曾染疫→天庭/地府二选一→定格展开）已完成并测试；代码在 `pandemic-web/`（双击 `index.html` 可看），引擎单测 32/32 通过；500 局/档平衡（人界通关口径，含 dominion）：easy 100%（purge 41 / dominion 459，均 216 天）、normal 98.6%（dominion 493 / cure 7，均 211 天）、hard 95.8%（dominion 479 / cure 21，均 235 天），NaN=0、死循环=0；无头 Chrome 实测三界 1366×900 18/18 + 390×844 4/4、上一轮全链路回归 15/15 + 11/11，全过、0 报错、无横向溢出；主推进补修（2026-12-25）：设置「清除」同步重置当前内存对局与自动存档、帮助「开局/存档」文案对齐主菜单/举疫旗/继续对局流程、终局后信息栏隐藏失效难度按钮（无头 Chrome 20/20 复核）；下一步：两界独立地图与特殊设定（待玩法线细化）+ M4.5 徽记/插画/图标（可选）；M6 3D/真实地图不做（已定 2D 虚构世界） |
+| 是否开工、交付时间 | 已开工（2026-12-24），M0–M5、M4.5 字体子集、§5.8A 启动页/主菜单与 §5.8B 三界抉择（人界全地区曾染疫→天庭/地府二选一→定格展开）已完成并测试；代码在 `wozai-xiuxianjie-chuanbo-wenyi/`（双击 `index.html` 可看），引擎单测 32/32 通过；500 局/档平衡（人界通关口径，含 dominion）：easy 100%（purge 41 / dominion 459，均 216 天）、normal 98.6%（dominion 493 / cure 7，均 211 天）、hard 95.8%（dominion 479 / cure 21，均 235 天），NaN=0、死循环=0；无头 Chrome 实测三界 1366×900 18/18 + 390×844 4/4、上一轮全链路回归 15/15 + 11/11，全过、0 报错、无横向溢出；主推进补修（2026-12-25）：设置「清除」同步重置当前内存对局与自动存档、帮助「开局/存档」文案对齐主菜单/举疫旗/继续对局流程、终局后信息栏隐藏失效难度按钮（无头 Chrome 20/20 复核）；下一步：两界独立地图与特殊设定（待玩法线细化）+ M4.5 徽记/插画/图标（可选）；M6 3D/真实地图不做（已定 2D 虚构世界） |
 | 2D / 3D、虚构 / 真实世界 | 已定：2D 平面地图 + 原创虚构世界；世界观为**古代修仙**（人界 / 天庭 / 地府三层；地区/升级全部原创古风命名，霓虹港已改名琉璃港） |
 | 后续玩法规划 | 启动页+主菜单已实现（2026-12-25，见 §5.8A 与 docs/游戏界面调研与开始界面优化.md）；§5.8B 阶段一已落地（2026-12-25，主推进实现，样式与场景 HTML/SVG 已一并补齐于 `index.html#realmLayer` 与 `styles.css`「三界抉择（§5.8B）」段，美术线可在此基础上做皮肤细化）：`state.phase` 为 `mortal/choice/heaven/underworld`，全部 37 地区曾染疫且同 tick 死亡比 <25% 即进入抉择（tick 冻结、自动存档保留、旧版 purge 存档兼容），悬停/聚焦选项镜头平移至对应界半幅（天庭露上半、地府露下半）、点选定格展开整界，`chooseRealm` 写入存档可续玩，「重开一局/返回山门」可用；剩余：两界独立地图与特殊设定（玩法线细化数值/规则）；美术线两界设计已定稿（2026-12-25，概念图 3 张 + docs/天庭与地府美术UI设计规范.md，见 §5.8B）；修仙措辞全局替换（玄幻→修仙，待玩法线词表）；docs 验收记录与 §5.8B 总纲描述由玩法线同步 |
-| 游戏名 | 已定（2026-12-25）：《我在修仙界传播瘟疫》；页面 `<title>`、顶栏、启动页题字、主菜单题字已同步改名（主菜单 5+4 两行断行），字体子集补入「我」字 |
-| 视觉方向 | 已定（2026-12-24）：**方案 C 青绿矿色**（石青 #33697B / 石绿 #5F8A5C / 绢底 #F2EDE0，主标题马善政毛笔楷书、标题霞鹜文楷、正文思源黑体，全部 OFL 可商用可子集化）；情绪板 `design/pandemic-moodboard.html`，令牌 `design/design-tokens.json`，链路上下文 `spark-output/context/board.json`；字体禁止整包内嵌，按游戏用字子集化后随包（已落地：`pandemic-web/fonts/` 4 个 woff2，`styles.css` 顶部 `@font-face`）；桌面端主界面已按方案 C 换肤（styles/render/data/main，2026-12-24 实测像素与分支色生效） |
-| 美术替换时机 | 已定（2026-12-24）：插入 **M4.5**，与 M5 并行——顺序为字体子集（`pandemic-web/fonts/` + `@font-face`，Google Fonts 直下）→ 绢布/水墨纹理与陆块素材 → 病原徽记/结局插画/升级图标；若确定抖音小游戏目标，素材进场同步做图集合并与包体 ≤4 MB 约束；生图走本地 ImageGen，不用 if Studio。进度（2026-12-25）：字体子集已完成（`file://` 实测全加载、无外网依赖）；运行素材 assets 268KB + fonts ~1.09MB ≈ 1.36MB；`world-map-src.png` 已移出运行目录至 `design/`；徽记/插画/图标尚未制作 |
+| 游戏名 | 已定（2026-12-25）：《我在修仙界传播瘟疫》；页面 `<title>`、顶栏、启动页题字、主菜单题字已同步改名（主菜单 5+4 两行断行），字体子集补入「我」字；GitHub 私有仓库与本地目录同步改名 `wozai-xiuxianjie-chuanbo-wenyi`（https://github.com/2269960906/wozai-xiuxianjie-chuanbo-wenyi ），`localStorage` 键沿用 `pandemic-web-autosave`/`pandemic-web-prefs` 以保旧存档 |
+| 视觉方向 | 已定（2026-12-24）：**方案 C 青绿矿色**（石青 #33697B / 石绿 #5F8A5C / 绢底 #F2EDE0，主标题马善政毛笔楷书、标题霞鹜文楷、正文思源黑体，全部 OFL 可商用可子集化）；情绪板 `design/pandemic-moodboard.html`，令牌 `design/design-tokens.json`，链路上下文 `spark-output/context/board.json`；字体禁止整包内嵌，按游戏用字子集化后随包（已落地：`wozai-xiuxianjie-chuanbo-wenyi/fonts/` 4 个 woff2，`styles.css` 顶部 `@font-face`）；桌面端主界面已按方案 C 换肤（styles/render/data/main，2026-12-24 实测像素与分支色生效） |
+| 美术替换时机 | 已定（2026-12-24）：插入 **M4.5**，与 M5 并行——顺序为字体子集（`wozai-xiuxianjie-chuanbo-wenyi/fonts/` + `@font-face`，Google Fonts 直下）→ 绢布/水墨纹理与陆块素材 → 病原徽记/结局插画/升级图标；若确定抖音小游戏目标，素材进场同步做图集合并与包体 ≤4 MB 约束；生图走本地 ImageGen，不用 if Studio。进度（2026-12-25）：字体子集已完成（`file://` 实测全加载、无外网依赖）；运行素材 assets 268KB + fonts ~1.09MB ≈ 1.36MB；`world-map-src.png` 已移出运行目录至 `design/`；徽记/插画/图标尚未制作 |
 | 是否用 REA 分析原版 | 已做首轮（2026-12-24，用户自备副本 `C:\Users\坂森晖\Downloads\DuTe8042201`，第三方打包形态）：只提取机制规格，报告见 `docs/plagueinc-rea-notes/REPORT.md`；未启动游戏、未提取 Unity 资产里的数值表 |
 | REA 升级到 7.x | Node 已满足，待用户或 agent 择机升级并刷新 MCP |
 

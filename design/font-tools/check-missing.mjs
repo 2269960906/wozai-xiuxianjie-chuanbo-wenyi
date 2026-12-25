@@ -2,7 +2,7 @@ import fontkit from 'fontkit';
 import fs from 'fs';
 import path from 'path';
 
-const root = 'D:/agent workplace/pandemic-web';
+const root = 'D:/agent workplace/wozai-xiuxianjie-chuanbo-wenyi';
 const files = ['index.html'];
 for (const d of ['src', 'tests', 'tools']) {
   const abs = path.join(root, d);
