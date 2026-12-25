@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#F2EDE0">
+  <title>我在修仙界传播瘟疫 · 古代修仙疫情推演</title>
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>我在修仙界传播瘟疫</h1>
+        <span class="tag">古代修仙 · 三系进化</span>
+        <span class="pathogen-chip" id="pathogenChip" title="疫种名" hidden></span>
+      </div>
+      <div class="top-right">
+        <div class="top-actions">
+          <button type="button" class="top-btn" id="openHelp" title="玩法指引（H）">帮助</button>
+          <button type="button" class="top-btn" id="openSave" title="存档与疫种名（S）">存档</button>
+        </div>
+        <div class="timebox">
+          <div class="day-chip"><span>第</span><strong id="dayNum">0</strong><span>天</span></div>
+          <div class="speed" id="speedBox" role="group" aria-label="时间控制">
+            <button type="button" data-speed="0" class="pause active">暂停</button>
+            <button type="button" data-speed="1">1×</button>
+            <button type="button" data-speed="2">2×</button>
+            <button type="button" data-speed="3">3×</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="statsbar" aria-label="全局数据">
+      <div class="stat dna"><span class="k">DNA</span><span class="v" id="statDna">0</span></div>
+      <div class="stat inf"><span class="k">感染</span><span class="v" id="statInfected">0</span></div>
+      <div class="stat dead"><span class="k">死亡</span><span class="v" id="statDead">0</span></div>
+      <div class="stat cure"><span class="k">解药</span><span class="v" id="statCure">0%</span></div>
+    </section>
+
+    <section class="tracker" aria-label="全球态势">
+      <div class="track">
+        <div class="track-head"><span>全球警觉</span><b id="alertVal">0</b></div>
+        <div class="bar"><div class="bar-fill alert-fill" id="alertBar"></div><i class="bar-mark" id="alertMark" title="解药研究启动门槛"></i></div>
+      </div>
+      <div class="track">
+        <div class="track-head"><span>联合解药</span><b id="cureVal">未启动</b></div>
+        <div class="bar"><div class="bar-fill cure-fill" id="cureBar"></div></div>
+      </div>
+    </section>
+
+    <section class="news" aria-live="polite" aria-label="天下快报">
+      <span class="news-badge" id="newsBadge">快报</span>
+      <span class="news-day" id="newsDay"></span>
+      <span class="news-text" id="newsText">四境安宁，尚无异动。选一处作为零号疫区，静候风起。</span>
+    </section>
+
+    <main class="map-wrap" id="mapWrap">
+      <canvas id="map" aria-label="虚构世界疫情地图"></canvas>
+      <div class="legend" id="legend"></div>
+      <div class="hint" id="mapHint">点击地区选为零号疫区 · 空格暂停 · 1/2/3 调速</div>
+      <div class="event-toast" id="eventToast" hidden>
+        <div class="et-top">
+          <span class="et-tag" id="eventToastTag">突发事件</span>
+          <span class="et-day" id="eventToastDay"></span>
+        </div>
+        <div class="et-title" id="eventToastTitle"></div>
+        <div class="et-desc" id="eventToastText"></div>
+      </div>
+      <button type="button" class="evolve-fab" id="openEvolve">
+        <span class="fab-title">三系进化</span>
+        <span class="fab-badge" id="evolveBadge" hidden>0</span>
+      </button>
+    </main>
+
+    <footer class="info" id="infoPanel">
+      <div class="empty">点击地图上的地区查看信息，选一个地方作为零号疫区。</div>
+    </footer>
+  </div>
+
+  <section class="gate" id="gateScreen">
+    <div class="gate-spores" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="gate-inner">
+      <p class="gate-kicker">古代修仙 · 疫病推演</p>
+      <h1 class="gate-logo">我在修仙界传播瘟疫</h1>
+      <p class="gate-sub">点按任意处，开启山门</p>
+    </div>
+  </section>
+
+  <section class="menu-layer" id="menuScreen" hidden>
+    <div class="menu-card">
+      <p class="menu-kicker">人界未宁，疫待其劫</p>
+      <h2 class="menu-logo">我在修仙界<br>传播瘟疫</h2>
+      <div class="menu-actions">
+        <button type="button" class="menu-btn primary" id="menuStartBtn">开始游戏</button>
+        <button type="button" class="menu-btn" id="menuSaveBtn">存档</button>
+        <button type="button" class="menu-btn" id="menuSettingsBtn">设置</button>
+        <button type="button" class="menu-btn" id="menuShopBtn">商店</button>
+        <button type="button" class="menu-btn" id="menuVaultBtn">仓库</button>
+      </div>
+      <p class="menu-note">本作地图、地区、疫种与全部数值均为原创虚构，与现实地区、疾病或数据无关。</p>
+    </div>
+  </section>
+
+  <section class="menu-layer" id="setupScreen" hidden>
+    <div class="menu-card">
+      <h2 class="menu-logo small">举疫旗</h2>
+      <div class="setup-field">
+        <span class="setup-label">难度（入局后不可更改）</span>
+        <div class="diff-cards" id="setupDiff" role="radiogroup" aria-label="选择难度"></div>
+      </div>
+      <div class="setup-field">
+        <span class="setup-label">疫种名</span>
+        <div class="setup-row">
+          <input type="text" id="setupName" maxlength="12" placeholder="给疫种起个名（可选，至多 12 字）" autocomplete="off">
+          <button type="button" class="btn-line" id="setupNameRoll">随机取名</button>
+        </div>
+      </div>
+      <div class="setup-field">
+        <span class="setup-label">纪元种子</span>
+        <div class="setup-row">
+          <input type="text" id="setupSeed" maxlength="12" autocomplete="off">
+          <button type="button" class="btn-line" id="setupSeedRoll">随机</button>
+        </div>
+      </div>
+      <p class="menu-note">同一种子与难度下，同样的操作会得到同样的结果。</p>
+      <div class="menu-actions">
+        <button type="button" class="menu-btn primary" id="setupGoBtn">确认出征</button>
+        <button type="button" class="menu-btn" id="setupBackBtn">暂退</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="menu-layer" id="savesScreen" hidden>
+    <div class="menu-card">
+      <h2 class="menu-logo small">存档</h2>
+      <p class="saves-info" id="menuSavesInfo">本机暂无存档。</p>
+      <div class="menu-actions">
+        <button type="button" class="menu-btn primary" id="menuResumeBtn">继续对局</button>
+        <button type="button" class="menu-btn danger" id="menuDelBtn">删除存档</button>
+        <button type="button" class="menu-btn" id="savesBackBtn">返回</button>
+      </div>
+      <p class="save-msg" id="menuSavesMsg" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section class="menu-layer" id="settingsScreen" hidden>
+    <div class="menu-card">
+      <h2 class="menu-logo small">设置</h2>
+      <label class="setting-row">
+        <span>减少动效（关闭标题浮尘与呼吸光）</span>
+        <input type="checkbox" id="reduceMotionChk">
+      </label>
+      <div class="setting-row">
+        <span>清除本机存档与设置</span>
+        <button type="button" class="btn-line danger" id="clearDataBtn">清除</button>
+      </div>
+      <p class="save-msg" id="menuSettingsMsg" aria-live="polite"></p>
+      <div class="menu-actions">
+        <button type="button" class="menu-btn" id="settingsBackBtn">返回</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="menu-layer" id="noticeModal" hidden>
+    <div class="menu-card">
+      <h2 class="menu-logo small" id="noticeTitle">建设中</h2>
+      <p class="saves-info" id="noticeText"></p>
+      <div class="menu-actions">
+        <button type="button" class="menu-btn primary" id="noticeOkBtn">知道了</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="realm-layer" id="realmLayer" hidden>
+    <div class="realm-stage" aria-hidden="true">
+      <div class="realm-cam">
+        <div class="realm-scene heaven">
+          <svg class="realm-art" viewBox="0 0 1200 1800" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="rh-sky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#16303B"/>
+                <stop offset=".28" stop-color="#2E5F71"/>
+                <stop offset=".5" stop-color="#7BA6B4"/>
+                <stop offset=".66" stop-color="#D9E3DE"/>
+                <stop offset="1" stop-color="#F4EFE2"/>
+              </linearGradient>
+              <radialGradient id="rh-moon" cx=".5" cy=".5" r=".5">
+                <stop offset="0" stop-color="#FFFDF4"/>
+                <stop offset=".62" stop-color="#F1E7C8"/>
+                <stop offset="1" stop-color="#E7D6A8" stop-opacity="0"/>
+              </radialGradient>
+              <linearGradient id="rh-gold" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#EAD9A6"/>
+                <stop offset="1" stop-color="#B98F44"/>
+              </linearGradient>
+            </defs>
+            <rect width="1200" height="1800" fill="url(#rh-sky)"/>
+            <circle cx="930" cy="250" r="190" fill="url(#rh-moon)" opacity=".55"/>
+            <circle cx="930" cy="250" r="92" fill="#FBF6E4"/>
+            <circle cx="902" cy="228" r="18" fill="#E9DFC2" opacity=".7"/>
+            <circle cx="955" cy="282" r="11" fill="#E9DFC2" opacity=".55"/>
+            <path d="M0 760 L140 660 L260 730 L390 640 L520 740 L650 690 L780 750 L920 660 L1060 740 L1200 680 L1200 900 L0 900 Z" fill="#4E7A88" opacity=".35"/>
+            <g>
+              <path d="M800 640 C 870 592, 1000 592, 1072 640 L 1054 716 C 1000 770, 880 770, 822 716 Z" fill="#335866"/>
+              <path d="M800 640 C 870 678, 1000 678, 1072 640 L 1066 660 C 1000 700, 874 700, 808 660 Z" fill="#5C8A97"/>
+              <polygon points="880,592 936,536 992,592" fill="url(#rh-gold)"/>
+              <polygon points="856,608 936,566 1016,608" fill="#D8BE84"/>
+              <rect x="894" y="592" width="84" height="46" fill="#F4EFE2" opacity=".88"/>
+              <rect x="904" y="600" width="10" height="38" fill="#7FA3AF"/>
+              <rect x="958" y="600" width="10" height="38" fill="#7FA3AF"/>
+              <rect x="930" y="602" width="12" height="36" fill="#B0644A"/>
+              <line x1="936" y1="540" x2="936" y2="512" stroke="#EAD9A6" stroke-width="6" stroke-linecap="round"/>
+            </g>
+            <g>
+              <path d="M250 820 C 320 776, 450 776, 520 820 L 504 884 C 450 928, 330 928, 274 884 Z" fill="#2C4E5B"/>
+              <path d="M250 820 C 320 854, 450 854, 520 820 L 514 838 C 450 874, 322 874, 258 838 Z" fill="#527D8A"/>
+              <polygon points="326,776 384,724 442,776" fill="url(#rh-gold)"/>
+              <polygon points="304,792 384,754 464,792" fill="#D8BE84"/>
+              <rect x="344" y="776" width="80" height="42" fill="#F4EFE2" opacity=".9"/>
+              <rect x="356" y="784" width="9" height="34" fill="#7FA3AF"/>
+              <rect x="402" y="784" width="9" height="34" fill="#7FA3AF"/>
+            </g>
+            <g fill="#F7F3E8">
+              <ellipse cx="210" cy="900" rx="300" ry="74" opacity=".82"/>
+              <ellipse cx="640" cy="930" rx="360" ry="82" opacity=".76"/>
+              <ellipse cx="1040" cy="900" rx="280" ry="70" opacity=".8"/>
+              <ellipse cx="420" cy="980" rx="380" ry="86" opacity=".68"/>
+              <ellipse cx="900" cy="1010" rx="360" ry="90" opacity=".64"/>
+              <ellipse cx="120" cy="1080" rx="300" ry="80" opacity=".6"/>
+              <ellipse cx="1120" cy="1100" rx="300" ry="86" opacity=".58"/>
+            </g>
+            <g opacity=".92">
+              <polygon points="360,1800 840,1800 760,1180 440,1180" fill="#E6D5A5" opacity=".5"/>
+              <line x1="440" y1="1180" x2="360" y2="1800" stroke="#C9A45C" stroke-width="5"/>
+              <line x1="760" y1="1180" x2="840" y2="1800" stroke="#C9A45C" stroke-width="5"/>
+              <g stroke="#C9A45C" stroke-width="4" opacity=".85">
+                <line x1="446" y1="1270" x2="754" y2="1270"/>
+                <line x1="434" y1="1360" x2="766" y2="1360"/>
+                <line x1="422" y1="1450" x2="778" y2="1450"/>
+                <line x1="410" y1="1540" x2="790" y2="1540"/>
+                <line x1="398" y1="1630" x2="802" y2="1630"/>
+                <line x1="386" y1="1720" x2="814" y2="1720"/>
+              </g>
+            </g>
+            <g>
+              <rect x="486" y="1210" width="26" height="230" fill="#C9A45C"/>
+              <rect x="688" y="1210" width="26" height="230" fill="#C9A45C"/>
+              <rect x="468" y="1204" width="264" height="22" fill="#B98F44"/>
+              <polygon points="452,1204 600,1132 748,1204" fill="url(#rh-gold)"/>
+              <polygon points="486,1158 600,1108 714,1158" fill="#D8BE84"/>
+              <rect x="560" y="1168" width="80" height="34" fill="#1F4552"/>
+              <rect x="568" y="1176" width="64" height="18" fill="#F4EFE2" opacity=".7"/>
+            </g>
+          </svg>
+        </div>
+        <div class="realm-scene underworld">
+          <svg class="realm-art" viewBox="0 0 1200 1800" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="ru-ink" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#0B0F12"/>
+                <stop offset=".42" stop-color="#1A2229"/>
+                <stop offset=".62" stop-color="#232C33"/>
+                <stop offset=".8" stop-color="#12181D"/>
+                <stop offset="1" stop-color="#0A0D10"/>
+              </linearGradient>
+              <linearGradient id="ru-river" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0" stop-color="#6E2B20"/>
+                <stop offset=".5" stop-color="#B8503A"/>
+                <stop offset="1" stop-color="#7C2F22"/>
+              </linearGradient>
+              <radialGradient id="ru-fire" cx=".5" cy=".5" r=".5">
+                <stop offset="0" stop-color="#D8F3E6"/>
+                <stop offset=".45" stop-color="#7FB5A8" stop-opacity=".7"/>
+                <stop offset="1" stop-color="#7FB5A8" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <rect width="1200" height="1800" fill="url(#ru-ink)"/>
+            <path d="M0 430 L120 320 L230 420 L330 300 L450 440 L560 380 L690 470 L800 350 L940 450 L1070 330 L1200 420 L1200 900 L0 900 Z" fill="#0E1418" opacity=".85"/>
+            <path d="M0 620 L160 500 L300 600 L420 510 L560 630 L700 560 L860 650 L1000 540 L1200 620 L1200 900 L0 900 Z" fill="#090D10" opacity=".9"/>
+            <g opacity=".8">
+              <polygon points="430,610 560,548 690,610" fill="#2A343B"/>
+              <polygon points="404,632 560,580 716,632" fill="#20282E"/>
+              <rect x="470" y="610" width="180" height="58" fill="#161D22"/>
+              <rect x="500" y="622" width="14" height="46" fill="#3C4A52"/>
+              <rect x="540" y="622" width="14" height="46" fill="#3C4A52"/>
+              <rect x="580" y="622" width="14" height="46" fill="#3C4A52"/>
+            </g>
+            <g>
+              <circle cx="180" cy="560" r="46" fill="url(#ru-fire)" opacity=".7"/>
+              <circle cx="180" cy="560" r="7" fill="#D8F3E6"/>
+              <circle cx="980" cy="500" r="58" fill="url(#ru-fire)" opacity=".65"/>
+              <circle cx="980" cy="500" r="8" fill="#D8F3E6"/>
+              <circle cx="760" cy="700" r="38" fill="url(#ru-fire)" opacity=".6"/>
+              <circle cx="760" cy="700" r="6" fill="#D8F3E6"/>
+              <circle cx="330" cy="760" r="32" fill="url(#ru-fire)" opacity=".55"/>
+              <circle cx="330" cy="760" r="5" fill="#D8F3E6"/>
+            </g>
+            <path d="M-40 1300 C 180 1210, 300 1420, 520 1350 C 720 1286, 800 1150, 1000 1200 C 1120 1230, 1180 1320, 1240 1300 L 1240 1440 C 1140 1480, 1080 1370, 960 1350 C 800 1322, 760 1470, 540 1500 C 320 1530, 200 1380, -40 1450 Z" fill="url(#ru-river)" opacity=".9"/>
+            <path d="M-40 1300 C 180 1210, 300 1420, 520 1350 C 720 1286, 800 1150, 1000 1200 C 1120 1230, 1180 1320, 1240 1300" fill="none" stroke="#E0866A" stroke-width="5" opacity=".65"/>
+            <g fill="#3A464E">
+              <rect x="250" y="1230" width="10" height="70" rx="3"/>
+              <rect x="214" y="1420" width="10" height="70" rx="3"/>
+              <rect x="880" y="1160" width="10" height="64" rx="3"/>
+              <rect x="1010" y="1400" width="10" height="70" rx="3"/>
+            </g>
+            <g fill="url(#ru-fire)">
+              <circle cx="255" cy="1222" r="26" opacity=".7"/>
+              <circle cx="219" cy="1412" r="26" opacity=".6"/>
+              <circle cx="885" cy="1152" r="24" opacity=".7"/>
+              <circle cx="1015" cy="1392" r="26" opacity=".6"/>
+            </g>
+            <path d="M120 1660 C 380 1560, 820 1560, 1080 1660" fill="none" stroke="#A84B36" stroke-width="3" stroke-dasharray="10 12" opacity=".7"/>
+            <g>
+              <circle cx="120" cy="1660" r="9" fill="#B8503A"/><circle cx="176" cy="1642" r="6" fill="#D8BE84"/><circle cx="233" cy="1625" r="6" fill="#B8503A"/><circle cx="289" cy="1609" r="9" fill="#D8BE84"/><circle cx="346" cy="1595" r="6" fill="#B8503A"/><circle cx="402" cy="1583" r="6" fill="#D8BE84"/><circle cx="459" cy="1574" r="9" fill="#B8503A"/><circle cx="515" cy="1568" r="6" fill="#D8BE84"/><circle cx="572" cy="1564" r="6" fill="#B8503A"/><circle cx="628" cy="1564" r="9" fill="#D8BE84"/><circle cx="685" cy="1568" r="6" fill="#B8503A"/><circle cx="741" cy="1574" r="6" fill="#D8BE84"/><circle cx="798" cy="1583" r="9" fill="#B8503A"/><circle cx="854" cy="1595" r="6" fill="#D8BE84"/><circle cx="911" cy="1609" r="6" fill="#B8503A"/><circle cx="967" cy="1625" r="9" fill="#D8BE84"/><circle cx="1024" cy="1642" r="6" fill="#B8503A"/><circle cx="1080" cy="1660" r="6" fill="#D8BE84"/>
+            </g>
+          </svg>
+        </div>
+        <div class="realm-seam"></div>
+      </div>
+      <div class="realm-shade"></div>
+    </div>
+    <div class="realm-content">
+      <header class="realm-head" id="realmHead">
+        <p class="realm-kicker">人界已定 · 三界抉择</p>
+        <h2 class="realm-title">疫临三界</h2>
+        <p class="realm-sub" id="realmSub">人界诸域尽染疫气，疫病已彻底统治人界。移镜窥探两界，点选定格展开。</p>
+      </header>
+      <div class="realm-choices" id="realmChoices">
+        <button type="button" class="realm-option heaven" data-realm="heaven" aria-label="攻打天庭">
+          <span class="ro-tag">上界 · 云海台阁</span>
+          <strong class="ro-name">攻打天庭</strong>
+          <span class="ro-desc">踏云阶、叩南天门。仙人免疫强横，雷罚可清染区；窃取仙籍，方有可乘之机。</span>
+          <span class="ro-hover">移镜窥界 · 点选定格</span>
+        </button>
+        <button type="button" class="realm-option underworld" data-realm="underworld" aria-label="侵入地府">
+          <span class="ro-tag">下界 · 黄泉冥途</span>
+          <strong class="ro-name">侵入地府</strong>
+          <span class="ro-desc">循黄泉、入十八域环链。鬼口流动极速，判官簿化作勾魂册；与勾魂册竞逐生死。</span>
+          <span class="ro-hover">移镜窥界 · 点选定格</span>
+        </button>
+      </div>
+      <div class="realm-chosen" id="realmChosen" hidden>
+        <p class="realm-chosen-tag" id="realmChosenTag"></p>
+        <h2 class="realm-chosen-title" id="realmChosenTitle"></h2>
+        <p class="realm-chosen-text" id="realmChosenText"></p>
+        <p class="realm-chosen-note" id="realmChosenNote"></p>
+        <div class="realm-chosen-actions">
+          <button type="button" class="menu-btn" id="realmRestartBtn">重开一局</button>
+          <button type="button" class="menu-btn primary" id="realmMenuBtn">返回山门</button>
+        </div>
+      </div>
+      <p class="realm-foot" id="realmFoot">半幅窥界 · 两界战局将于后续开放</p>
+    </div>
+  </section>
+
+  <div class="modal-mask" id="evolveModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="evolveTitle">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <h2 id="evolveTitle">三系进化</h2>
+          <div class="modal-dna"><span>DNA</span><strong id="modalDna">0</strong></div>
+        </div>
+        <button type="button" class="modal-close" id="closeEvolve" aria-label="关闭">×</button>
+      </header>
+      <nav class="branch-tabs" id="branchTabs" role="tablist"></nav>
+      <div class="branch-sub" id="branchSub"></div>
+      <div class="upgrade-list" id="upgradeList"></div>
+    </div>
+  </div>
+
+  <div class="modal-mask ending-mask" id="endingModal" hidden>
+    <div class="ending-card" role="dialog" aria-modal="true" aria-labelledby="endingTitle">
+      <span class="ending-label" id="endingLabel"></span>
+      <h2 id="endingTitle"></h2>
+      <p class="ending-text" id="endingText"></p>
+      <div class="ending-stats" id="endingStats"></div>
+      <button type="button" class="btn-primary" id="restartBtn">重开一局</button>
+      <button type="button" class="menu-return" id="menuFromEndingBtn">返回山门</button>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="saveModal" hidden>
+    <div class="modal save-modal" role="dialog" aria-modal="true" aria-labelledby="saveTitle">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <h2 id="saveTitle">存档 · 疫种</h2>
+        </div>
+        <button type="button" class="modal-close" id="closeSave" aria-label="关闭">×</button>
+      </header>
+      <div class="save-body">
+        <section class="save-section">
+          <h3>疫种名</h3>
+          <div class="name-row">
+            <input type="text" id="pathogenInput" maxlength="12" placeholder="给疫种起个名字（最多 12 字）" autocomplete="off">
+            <button type="button" class="btn-line" id="applyNameBtn">定名</button>
+          </div>
+        </section>
+        <section class="save-section">
+          <h3>本机自动存档</h3>
+          <p class="save-info" id="autosaveInfo">尚无自动存档。</p>
+          <div class="save-actions">
+            <button type="button" class="btn-primary" id="saveNowBtn">立即保存</button>
+            <button type="button" class="btn-line" id="exportBtn">导出存档</button>
+            <label class="btn-line file-btn">导入文件<input type="file" id="importFile" accept=".json,application/json"></label>
+            <button type="button" class="btn-line danger" id="newGameBtn">新开一局</button>
+          </div>
+        </section>
+        <section class="save-section">
+          <h3>存档文本</h3>
+          <textarea id="saveText" rows="3" placeholder="点「导出存档」会生成存档文本并下载文件；也可以粘贴存档文本后点「导入文本」。"></textarea>
+          <div class="save-actions">
+            <button type="button" class="btn-line" id="importTextBtn">导入文本</button>
+          </div>
+        </section>
+        <p class="save-msg" id="saveMsg" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="helpModal" hidden>
+    <div class="modal help-modal" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <h2 id="helpTitle">玩法指引</h2>
+        </div>
+        <button type="button" class="modal-close" id="closeHelp" aria-label="关闭">×</button>
+      </header>
+      <div class="help-body">
+        <section>
+          <h3>终局</h3>
+          <p>让疫病传遍天下（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻天庭，或入地府（两界战局后续开放）。若在同一刻病亡已达世人两成五以上，则直接达成胜利「全球肃清」。若联合解药推进到 100%、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。</p>
+        </section>
+        <section>
+          <h3>开局</h3>
+          <p>过标题页入山门，在「开始游戏」里选难度、可给疫种起名并设纪元种子，确认出征后点地图上任意地区，按「设为起点」放出零号疫区（未设起点前也可在底部信息栏改难度，开局后不可更改）。气候、经济、医疗与航线都会影响传播；点击任意地区可查看详情。</p>
+        </section>
+        <section>
+          <h3>三系进化</h3>
+          <p>每日新增感染会带来 DNA。点左下「三系进化」或按 <kbd>E</kbd>，用 DNA 解锁传播、症状、能力三系升级：每项都有前置条件与互斥取舍，多数可多次升级。</p>
+        </section>
+        <section>
+          <h3>三属性</h3>
+          <p><b>传染性</b>决定传播快慢；<b>严重性</b>让病情更重，但也会更快引起警觉、催动解药；<b>致死性</b>提高病死率，是肃清天下的关键。前期低调传播、后期再提致死，是常见思路。</p>
+        </section>
+        <section>
+          <h3>防疫与解药</h3>
+          <p>警觉累积会推动各地提升防疫等级（1–3 级，依次关闭空运、海运、陆路），警觉越过门槛后联合解药启动。能力系可延缓解药、令康复者重新易感；传播系可突破封锁。解药进度到 100% 即告败。</p>
+        </section>
+        <section>
+          <h3>突发事件与快报</h3>
+          <p>第 8 天起，天时（助疫）与人世（反制）事件会随机发生，浮条可点击关闭；顶部「天下快报」记录里程碑、事件与终局。</p>
+        </section>
+        <section>
+          <h3>操作</h3>
+          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>Esc</kbd> 关闭弹层。</p>
+        </section>
+        <section>
+          <h3>存档</h3>
+          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效，或清除本机存档与设置。同一难度与种子下，同样的操作会得到同样的结果。</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/data.js"></script>
+  <script src="src/upgrades.js"></script>
+  <script src="src/events.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/render.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
