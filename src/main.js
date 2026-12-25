@@ -82,6 +82,15 @@
   var helpModal = document.getElementById('helpModal');
   var closeHelpBtn = document.getElementById('closeHelp');
 
+  // ---- §5.8A3 修士境界与化神异象 ----
+  var openCultivatorsBtn = document.getElementById('openCultivators');
+  var cultivatorsModal = document.getElementById('cultivatorsModal');
+  var closeCultivatorsBtn = document.getElementById('closeCultivators');
+  var cultivatorsTopEl = document.getElementById('cultivatorsTop');
+  var cultivatorsBody = document.getElementById('cultivatorsBody');
+  var omenLayer = document.getElementById('omenLayer');
+  var omenRegionEl = document.getElementById('omenRegion');
+
   // ---- §5.8B 三界抉择 ----
   var realmLayer = document.getElementById('realmLayer');
   var realmHead = document.getElementById('realmHead');
@@ -193,6 +202,10 @@
   var endingShown = false;
   var newGameArmed = false;
   var newGameTimer = null;
+  var omenTimer = null;
+  var omenPrevSpeed = 0;
+  var lastOmenSeen = !!state.omenSeen;
+  var OMEN_DURATION = 3600;
   var NEWS_IDLE_TEXT = newsText.textContent;
 
   var groupById = {};
@@ -513,6 +526,9 @@
     evolveModal.hidden = true;
     saveModal.hidden = true;
     helpModal.hidden = true;
+    cultivatorsModal.hidden = true;
+    hideOmenLayer();
+    omenPrevSpeed = 0;
     var meta = window.Engine.ENDINGS[state.ending];
     if (!meta) return;
     endingModal.classList.toggle('won', meta.status === 'won');
@@ -562,6 +578,10 @@
     evolveModal.hidden = true;
     endingModal.hidden = true;
     helpModal.hidden = true;
+    cultivatorsModal.hidden = true;
+    hideOmenLayer();
+    omenPrevSpeed = 0;
+    lastOmenSeen = !!state.omenSeen;
     if (!keepSaveOpen) saveModal.hidden = true;
     saveText.value = '';
     prevSpeedBeforeModal = 0;
@@ -614,7 +634,7 @@
   }
 
   function openSaveModal() {
-    if (!helpModal.hidden) return;
+    if (!helpModal.hidden || !cultivatorsModal.hidden) return;
     prevSpeedBeforeModal = speed;
     setSpeed(0);
     saveMsg('');
@@ -630,7 +650,7 @@
   }
 
   function openHelpModal() {
-    if (!saveModal.hidden) return;
+    if (!saveModal.hidden || !cultivatorsModal.hidden) return;
     prevSpeedBeforeModal = speed;
     setSpeed(0);
     helpModal.hidden = false;
@@ -640,6 +660,84 @@
     helpModal.hidden = true;
     setSpeed(prevSpeedBeforeModal || 0);
     prevSpeedBeforeModal = 0;
+  }
+
+  // ---- §5.8A3 修士境界面板 / 化神异象层 ----
+  function renderCultivators() {
+    var counts = game.getRealmCounts();
+    var highest = game.getHighestRealm();
+    var realms = window.Engine.REALMS;
+    var total = 0;
+    for (var t = 1; t < counts.length; t++) total += counts[t];
+    cultivatorsTopEl.textContent = '最高境界 · ' + highest.name + '（' + fmtNum(highest.count) + ' 人）';
+    var html = '<p class="cult-intro">修士隐于诸域，自练气苦修至合道。境界越高，染疫与陨落之险越低；一旦有人合道，便会出手镇压瘟疫，本局即败。疫势愈盛，修士修行愈受压制。</p>';
+    html += '<div class="cult-list" role="list">';
+    for (var r = 0; r < realms.length; r++) {
+      var realm = realms[r];
+      var isTop = highest.realm > 0 && r === highest.realm;
+      html += '<div class="cult-row' + (isTop ? ' top' : '') + '" role="listitem">' +
+              '<span class="cult-name">' + (realm.label || realm.name) + (isTop ? '<em>当今最高</em>' : '') + '</span>' +
+              '<span class="cult-count">' + fmtNum(counts[r] || 0) + '</span></div>';
+    }
+    html += '</div>';
+    html += '<p class="cult-foot">修士总数 ' + fmtNum(total) + ' 人 · 凡人 ' + fmtNum(counts[0] || 0) + ' 人</p>';
+    cultivatorsBody.innerHTML = html;
+  }
+
+  function openCultivatorsModal() {
+    if (!helpModal.hidden || !saveModal.hidden || !evolveModal.hidden) return;
+    prevSpeedBeforeModal = speed;
+    setSpeed(0);
+    renderCultivators();
+    cultivatorsModal.hidden = false;
+  }
+
+  function closeCultivatorsModal() {
+    cultivatorsModal.hidden = true;
+    setSpeed(prevSpeedBeforeModal || 0);
+    prevSpeedBeforeModal = 0;
+  }
+
+  function isReducedMotion() {
+    if (document.body.classList.contains('reduce-motion')) return true;
+    try {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function hideOmenLayer() {
+    if (omenTimer) {
+      clearTimeout(omenTimer);
+      omenTimer = null;
+    }
+    omenLayer.hidden = true;
+    omenLayer.classList.remove('show', 'static');
+  }
+
+  function finishOmen() {
+    if (omenLayer.hidden) return;
+    hideOmenLayer();
+    if (state.status === 'playing' && state.phase === 'mortal') {
+      setSpeed(omenPrevSpeed || 0);
+      writeAutosave();
+    }
+    omenPrevSpeed = 0;
+  }
+
+  function showOmen() {
+    var reg = state.omenRegion ? DATA.byId[state.omenRegion] : null;
+    omenRegionEl.textContent = reg ? '（' + reg.name + '）' : '';
+    omenLayer.classList.toggle('static', isReducedMotion());
+    omenLayer.hidden = false;
+    omenLayer.classList.remove('show');
+    void omenLayer.offsetWidth;
+    omenLayer.classList.add('show');
+    omenPrevSpeed = speed;
+    setSpeed(0);
+    if (omenTimer) clearTimeout(omenTimer);
+    omenTimer = setTimeout(finishOmen, OMEN_DURATION);
   }
 
   function exportSaveFile() {
@@ -733,6 +831,12 @@
   helpModal.addEventListener('pointerdown', function (e) {
     if (e.target === helpModal) closeHelpModal();
   });
+  openCultivatorsBtn.addEventListener('click', openCultivatorsModal);
+  closeCultivatorsBtn.addEventListener('click', closeCultivatorsModal);
+  cultivatorsModal.addEventListener('pointerdown', function (e) {
+    if (e.target === cultivatorsModal) closeCultivatorsModal();
+  });
+  omenLayer.addEventListener('click', finishOmen);
 
   // ---- 启动页 / 主菜单 / 举疫旗页（§5.8） ----
   var gateScreen = document.getElementById('gateScreen');
@@ -1184,6 +1288,13 @@
     }
     if (!realmLayer.hidden) return;
     if (!endingModal.hidden) return;
+    if (!omenLayer.hidden) {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        finishOmen();
+      }
+      return;
+    }
     if (!helpModal.hidden) {
       if (e.key === 'Escape' || e.key === 'h' || e.key === 'H') {
         e.preventDefault();
@@ -1195,6 +1306,13 @@
       if (e.key === 'Escape' || e.key === 's' || e.key === 'S') {
         e.preventDefault();
         closeSaveModal();
+      }
+      return;
+    }
+    if (!cultivatorsModal.hidden) {
+      if (e.key === 'Escape' || e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        closeCultivatorsModal();
       }
       return;
     }
@@ -1213,6 +1331,9 @@
     } else if (e.key === 'e' || e.key === 'E') {
       e.preventDefault();
       openEvolve();
+    } else if (e.key === 'c' || e.key === 'C') {
+      e.preventDefault();
+      openCultivatorsModal();
     } else if (e.key === 's' || e.key === 'S') {
       e.preventDefault();
       openSaveModal();
@@ -1241,6 +1362,7 @@
         game.tick();
         advanced = true;
         if (state.status !== 'playing' || state.phase !== 'mortal') break;
+        if (state.omenSeen && !lastOmenSeen) break;
       }
       if (advanced) {
         updateStats();
@@ -1249,14 +1371,21 @@
         updateEventToast();
         renderer.render();
         renderInfoPanel();
+        var omenNew = state.omenSeen && !lastOmenSeen;
+        lastOmenSeen = !!state.omenSeen;
         if (state.status !== 'playing') {
           clearAutosave();
           setSpeed(0);
+          hideOmenLayer();
           showEnding();
         } else if (state.phase !== 'mortal') {
           setSpeed(0);
+          hideOmenLayer();
           writeAutosave();
           syncRealmLayer();
+        } else if (omenNew) {
+          writeAutosave();
+          showOmen();
         } else {
           writeAutosave();
         }

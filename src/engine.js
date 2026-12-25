@@ -28,7 +28,8 @@
   var AWARENESS_APPROACH = 0.035;       // 每日向目标警觉靠拢的比例
   var CURE_START_AWARENESS = 35;        // 警觉达到该值启动联合解药研究
   var CURE_BASE_RATE = 4.8;            // 解药基础日进度（百分点/天）
-  var SAVE_VERSION = 1;                 // 存档格式版本
+  var SAVE_VERSION = 2;                 // 存档格式版本（v2 起含修士修行状态）
+  var LEGACY_SAVE_VERSION = 1;          // 可兼容载入的旧版存档版本
 
   // M4：难度、随机事件、新闻与结局
   var MAX_DAYS = 1000;                  // 超出时限（天）
@@ -44,10 +45,32 @@
   var PHASES = ['mortal', 'choice', 'heaven', 'underworld'];
 
   var DIFFICULTIES = {
-    easy:   { id: 'easy',   name: '简单', startDna: 25, dnaGain: 1.25, awarenessMult: 0.85, cureMult: 0.8 },
-    normal: { id: 'normal', name: '普通', startDna: 15, dnaGain: 1.0,  awarenessMult: 1.0,  cureMult: 1.0 },
-    hard:   { id: 'hard',   name: '困难', startDna: 10, dnaGain: 0.9,  awarenessMult: 1.05,  cureMult: 1.05 }
+    easy:   { id: 'easy',   name: '简单', startDna: 25, dnaGain: 1.25, awarenessMult: 0.85, cureMult: 0.8,  cultivationMult: 0.8 },
+    normal: { id: 'normal', name: '普通', startDna: 15, dnaGain: 1.0,  awarenessMult: 1.0,  cureMult: 1.0,  cultivationMult: 1.0 },
+    hard:   { id: 'hard',   name: '困难', startDna: 10, dnaGain: 0.9,  awarenessMult: 1.05, cureMult: 1.05, cultivationMult: 1.2 }
   };
+
+  // §5.8A3：修士修行体系（境界链 index 0..10；以下数值为待平衡标定草案）
+  var REALMS = [
+    { id: 'none', name: '无', label: '无（凡人）' },
+    { id: 'qi', name: '练气' },
+    { id: 'foundation', name: '筑基' },
+    { id: 'core', name: '金丹' },
+    { id: 'nascent', name: '元婴' },
+    { id: 'spirit', name: '化神' },
+    { id: 'void', name: '炼虚' },
+    { id: 'unity', name: '合体' },
+    { id: 'mahayana', name: '大乘' },
+    { id: 'tribulation', name: '渡劫' },
+    { id: 'hedao', name: '合道' }
+  ];
+  var REALM_SUSCEPTIBILITY = [1.0, 0.95, 0.88, 0.78, 0.65, 0.50, 0.36, 0.24, 0.14, 0.06, 0];
+  // index r：境界 r 晋入 r+1 所需的修为阈值（合道无下一境，记 0）
+  var CULTIVATION_THRESHOLDS = [0, 900, 540, 3600, 300, 180, 160, 150, 140, 130, 0];
+  var VEIN_COEFF = [0, 0.80, 0.95, 1.10, 1.30, 1.55]; // 灵脉等级 L1..L5
+  var CULTIVATION_INITIAL_COUNTS = [0, 1200, 240, 48, 3, 0, 0, 0, 0, 0, 0];
+  var OMEN_REALM = 5;      // 化神：每局首次触发天象异象
+  var HEDAO_REALM = 10;    // 合道：立即终局失败
 
   var ENDINGS = {
     purge: {
@@ -65,6 +88,10 @@
     timeout: {
       id: 'timeout', status: 'lost', label: '失败', title: '时限已至',
       text: '大劫迁延千日，天下疲敝，疫种终未成势。'
+    },
+    hedao: {
+      id: 'hedao', status: 'lost', label: '失败', title: '合道镇疫',
+      text: '有修士参透大道，晋入合道。灵潮倒卷，疫氛尽散，此界再无瘟疫容身之地。'
     }
   };
 
@@ -162,6 +189,116 @@
     return [base, base + PROTECTION_STEP, base + PROTECTION_STEP * 2];
   }
 
+  // ---- §5.8A3 修士修行辅助 ----
+  function cultSeedFor(seed) {
+    return (((seed ^ 0x5BD1E995) >>> 0) || 1);
+  }
+
+  function veinLevelOf(region) {
+    var l = 1 + Math.round((region.wealth + region.healthcare - 0.75) * 5);
+    if (l < 1) l = 1;
+    if (l > 5) l = 5;
+    return l;
+  }
+
+  function veinCoeffOf(region) {
+    return VEIN_COEFF[veinLevelOf(region)];
+  }
+
+  function environmentCoeffOf(region) {
+    var x = (region.wealth + region.healthcare - 0.74) / 0.80;
+    if (x < 0) x = 0;
+    if (x > 1) x = 1;
+    return 0.85 + 0.25 * x;
+  }
+
+  function plagueSuppressionOf(region) {
+    if (!(region.I > 0) && !(region.D > 0)) return 1;
+    var x = 1 - 0.9 * (region.I / region.pop) - 0.4 * (region.D / region.pop);
+    if (x < 0.10) x = 0.10;
+    if (x > 1) x = 1;
+    return x;
+  }
+
+  // 初始修士金字塔：练气/筑基/金丹按区域权重有放回抽取，元婴固定 3 人分居 3 个不同地区
+  function buildInitialCultivators(regions, seed) {
+    var crng = createRng(cultSeedFor(seed));
+    var weights = [];
+    var totalWeight = 0;
+    for (var wi = 0; wi < regions.length; wi++) {
+      var reg = regions[wi];
+      var wt = veinCoeffOf(reg) * (0.6 + 0.4 * (reg.wealth + reg.healthcare));
+      weights.push(wt);
+      totalWeight += wt;
+    }
+    var list = [];
+    for (var realm = 1; realm <= 4; realm++) {
+      var count = CULTIVATION_INITIAL_COUNTS[realm];
+      var used = {};
+      for (var n = 0; n < count; n++) {
+        var picked = -1;
+        if (realm === 4) {
+          var remainWeight = 0;
+          for (var a = 0; a < regions.length; a++) {
+            if (!used[regions[a].id]) remainWeight += weights[a];
+          }
+          if (remainWeight <= 0) continue;
+          var toll = crng.next() * remainWeight;
+          for (var b = 0; b < regions.length; b++) {
+            if (used[regions[b].id]) continue;
+            toll -= weights[b];
+            if (toll < 0) { picked = b; break; }
+          }
+          if (picked < 0) {
+            for (var c = regions.length - 1; c >= 0; c--) {
+              if (!used[regions[c].id]) { picked = c; break; }
+            }
+          }
+          if (picked >= 0) used[regions[picked].id] = true;
+        } else {
+          var roll = crng.next() * totalWeight;
+          picked = regions.length - 1;
+          for (var d = 0; d < regions.length; d++) {
+            roll -= weights[d];
+            if (roll < 0) { picked = d; break; }
+          }
+        }
+        if (picked < 0) continue;
+        list.push({
+          realm: realm,
+          progress: crng.next() * CULTIVATION_THRESHOLDS[realm],
+          region: regions[picked].id,
+          infected: false
+        });
+      }
+    }
+    return { cultivators: list, rngState: crng.getState() };
+  }
+
+  // 由修士个体重建每地区境界人数；index 0 为凡人，按「存活人口 - 存活修士」推导
+  function syncCultivatorCounts(regions, cultivators) {
+    var byId = {};
+    for (var i = 0; i < regions.length; i++) {
+      var counts = [];
+      for (var r = 0; r < REALMS.length; r++) counts.push(0);
+      regions[i].cultivators = counts;
+      byId[regions[i].id] = counts;
+    }
+    for (var c = 0; c < cultivators.length; c++) {
+      var cult = cultivators[c];
+      var target = byId[cult.region];
+      if (target) target[cult.realm] += 1;
+    }
+    for (var j = 0; j < regions.length; j++) {
+      var reg = regions[j];
+      var livingCult = 0;
+      for (var rr = 1; rr < REALMS.length; rr++) livingCult += reg.cultivators[rr];
+      var alive = Math.floor(reg.pop - reg.D + 1e-6);
+      if (alive < 0) alive = 0;
+      reg.cultivators[0] = Math.max(0, alive - livingCult);
+    }
+  }
+
   var WORLD_POP = 0;
   for (var wp = 0; wp < WorldData.REGIONS.length; wp++) WORLD_POP += WorldData.REGIONS[wp].pop;
 
@@ -177,13 +314,15 @@
       try { raw = JSON.parse(raw); } catch (e) { throw new Error('存档不是有效的 JSON'); }
     }
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('存档格式无效');
-    if (raw.v !== SAVE_VERSION) throw new Error('存档版本不受支持');
+    if (raw.v !== SAVE_VERSION && raw.v !== LEGACY_SAVE_VERSION) throw new Error('存档版本不受支持');
     if (!raw.state || typeof raw.state !== 'object' || Array.isArray(raw.state)) throw new Error('存档缺少游戏状态');
-    return raw.state;
+    return raw;
   }
 
   // 校验存档状态并重建为可运行的状态对象；静态地区资料一律以 WorldData 为准
-  function buildStateFromSave(s) {
+  function buildStateFromSave(save) {
+    var s = save.state;
+    var isLegacy = save.v === LEGACY_SAVE_VERSION;
     if (!s || typeof s !== 'object' || Array.isArray(s)) saveFail('状态格式无效');
     if (!isInteger(s.day) || s.day < 0 || s.day > MAX_DAYS) saveFail('天数越界');
     if (!DIFFICULTIES[s.difficulty]) saveFail('难度无效');
@@ -246,6 +385,14 @@
         if (src[flag] !== undefined && typeof src[flag] !== 'boolean') saveFail(base.name + ' 口岸状态无效');
       }
       if (src.infectedEver !== undefined && typeof src.infectedEver !== 'boolean') saveFail(base.name + ' 感染标记无效');
+      if (src.cultivators === undefined) {
+        if (!isLegacy) saveFail(base.name + ' 修士统计缺失');
+      } else {
+        if (!Array.isArray(src.cultivators) || src.cultivators.length !== REALMS.length) saveFail(base.name + ' 修士统计无效');
+        for (var rc = 0; rc < src.cultivators.length; rc++) {
+          if (!isInteger(src.cultivators[rc]) || src.cultivators[rc] < 0) saveFail(base.name + ' 修士统计无效');
+        }
+      }
       return {
         id: base.id,
         name: base.name,
@@ -265,6 +412,62 @@
         infectedEver: !!src.infectedEver
       };
     });
+
+    // ---- §5.8A3：修士数据校验（旧版存档缺失时按种子补齐初始金字塔） ----
+    var cultivators;
+    var cultivationRngState;
+    if (s.cultivators === undefined) {
+      if (!isLegacy) saveFail('修士数据缺失');
+      var initCult = buildInitialCultivators(regions, s.seed);
+      cultivators = initCult.cultivators;
+      cultivationRngState = initCult.rngState;
+    } else {
+      if (!Array.isArray(s.cultivators)) saveFail('修士数据无效');
+      if (!isInteger(s.cultivationRngState) || s.cultivationRngState <= 0 || s.cultivationRngState > 0xFFFFFFFF) {
+        saveFail('修行随机数状态无效');
+      }
+      cultivationRngState = s.cultivationRngState;
+      cultivators = [];
+      for (var ci = 0; ci < s.cultivators.length; ci++) {
+        var sc = s.cultivators[ci];
+        if (!sc || typeof sc !== 'object' || Array.isArray(sc)) saveFail('修士个体无效');
+        if (!isInteger(sc.realm) || sc.realm < 1 || sc.realm >= REALMS.length) saveFail('修士境界无效');
+        if (typeof sc.region !== 'string' || !WorldData.byId[sc.region]) saveFail('修士地区无效');
+        if (typeof sc.infected !== 'boolean') saveFail('修士染疫状态无效');
+        if (!isFiniteNumber(sc.progress) || sc.progress < 0) saveFail('修士修为无效');
+        if (sc.realm < HEDAO_REALM) {
+          if (sc.progress >= CULTIVATION_THRESHOLDS[sc.realm]) saveFail('修士修为越界');
+        } else if (sc.progress !== 0) {
+          saveFail('合道修士修为无效');
+        }
+        cultivators.push({ realm: sc.realm, progress: sc.progress, region: sc.region, infected: sc.infected });
+      }
+    }
+    var omenSeen = s.omenSeen === undefined ? false : s.omenSeen;
+    if (isLegacy && s.omenSeen === undefined) {
+      omenSeen = false;
+    } else if (!isLegacy && s.omenSeen === undefined) {
+      saveFail('化神异象标记缺失');
+    }
+    if (typeof omenSeen !== 'boolean') saveFail('化神异象标记无效');
+    var omenDay = (s.omenDay === undefined || s.omenDay === null) ? null : s.omenDay;
+    if (omenDay !== null && (!isInteger(omenDay) || omenDay < 0 || omenDay > s.day)) saveFail('化神异象天数无效');
+    var omenRegion = (s.omenRegion === undefined || s.omenRegion === null) ? null : s.omenRegion;
+    if (omenRegion !== null && (typeof omenRegion !== 'string' || !WorldData.byId[omenRegion])) saveFail('化神异象地区无效');
+    var hasHighRealm = false;
+    var hasHedao = false;
+    for (var cc = 0; cc < cultivators.length; cc++) {
+      if (cultivators[cc].realm >= OMEN_REALM) hasHighRealm = true;
+      if (cultivators[cc].realm === HEDAO_REALM) hasHedao = true;
+    }
+    if (hasHighRealm && !omenSeen) saveFail('化神异象记录缺失');
+    if (omenSeen && (omenDay === null || omenRegion === null)) saveFail('化神异象记录不完整');
+    if (hasHedao) {
+      if (s.status !== 'lost' || ending !== 'hedao') saveFail('合道结局与修士状态不一致');
+    } else if (ending === 'hedao') {
+      saveFail('合道结局缺少合道修士');
+    }
+    syncCultivatorCounts(regions, cultivators);
 
     // 升级：id 合法、等级上限、前置与互斥一致
     var rawUpgrades = s.upgrades === undefined ? {} : s.upgrades;
@@ -357,6 +560,11 @@
       seed: s.seed,
       rngState: s.rngState,
       eventRngState: s.eventRngState,
+      cultivationRngState: cultivationRngState,
+      cultivators: cultivators,
+      omenSeen: omenSeen,
+      omenDay: omenDay,
+      omenRegion: omenRegion,
       pathogenName: pathogenName,
       dna: s.dna,
       totalInfectedEver: s.totalInfectedEver,
@@ -416,6 +624,9 @@
 
     var rngSeed = (seed >>> 0) || 1;
     var eventSeed = ((seed ^ 0x9E3779B9) >>> 0) || 1;
+    var cultivationSeed = cultSeedFor(seed);
+    var initialCultivation = buildInitialCultivators(regions, seed);
+    syncCultivatorCounts(regions, initialCultivation.cultivators);
 
     var state = {
       day: 0,
@@ -424,6 +635,11 @@
       seed: seed,
       rngState: rngSeed,
       eventRngState: eventSeed,
+      cultivationRngState: initialCultivation.rngState,
+      cultivators: initialCultivation.cultivators,
+      omenSeen: false,
+      omenDay: null,
+      omenRegion: null,
       pathogenName: '',
       dna: startDna,
       totalInfectedEver: 0,
@@ -452,6 +668,9 @@
     var rng = createRng(rngSeed);
     // 事件用独立随机流，避免随机事件改变原有的航线播散序列
     var eventRng = createRng(eventSeed);
+    // 修行独立随机流，不扰动传播与事件序列
+    var cultivationRng = createRng(cultivationSeed);
+    cultivationRng.setState(state.cultivationRngState);
     var regionById = {};
     for (var ri = 0; ri < regions.length; ri++) regionById[regions[ri].id] = regions[ri];
 
@@ -657,6 +876,63 @@
       pushNews(state.day, 'event', text);
     }
 
+    // §5.8A3：修士每日修行、染疫与陨落、突破判定（独立 RNG 流）
+    function advanceCultivators(diff) {
+      var regions = state.regions;
+      var factorById = {};
+      var forceById = {};
+      var alphaById = {};
+      for (var i = 0; i < regions.length; i++) {
+        var reg = regions[i];
+        var rates = rateFor(reg, state.attributes, state.modifiers);
+        factorById[reg.id] = veinCoeffOf(reg) * environmentCoeffOf(reg) * plagueSuppressionOf(reg) * diff.cultivationMult;
+        forceById[reg.id] = Math.max(0, rates.beta * (reg.I / reg.pop));
+        alphaById[reg.id] = Math.max(0, rates.alpha);
+      }
+      var list = state.cultivators;
+      var alive = [];
+      var hedaoReached = false;
+      for (var c = 0; c < list.length; c++) {
+        var cult = list[c];
+        var susceptibility = REALM_SUSCEPTIBILITY[cult.realm];
+        if (!cult.infected && forceById[cult.region] > 0) {
+          var pInfect = forceById[cult.region] * susceptibility;
+          if (pInfect > 1) pInfect = 1;
+          if (pInfect > 0 && cultivationRng.next() < pInfect) {
+            cult.infected = true;
+          }
+        }
+        if (cult.infected) {
+          var pFall = alphaById[cult.region] * susceptibility;
+          if (pFall > 1) pFall = 1;
+          if (pFall > 0 && cultivationRng.next() < pFall) {
+            continue; // 陨落：移出修士名录
+          }
+        } else {
+          cult.progress += factorById[cult.region];
+        }
+        if (cult.realm < HEDAO_REALM) {
+          var threshold = CULTIVATION_THRESHOLDS[cult.realm];
+          if (cult.progress >= threshold) {
+            cult.realm += 1;
+            cult.progress = 0;
+            if (cult.realm === OMEN_REALM && !state.omenSeen) {
+              state.omenSeen = true;
+              state.omenDay = state.day;
+              state.omenRegion = cult.region;
+              var oreg = regionById[cult.region];
+              pushNews(state.day, 'milestone', '天象异动——有修士突破元婴，晋入化神！' + (oreg ? '（' + oreg.name + '）' : ''));
+            }
+            if (cult.realm === HEDAO_REALM) hedaoReached = true;
+          }
+        }
+        alive.push(cult);
+      }
+      state.cultivators = alive;
+      syncCultivatorCounts(state.regions, state.cultivators);
+      return { hedao: hedaoReached };
+    }
+
     // 每日演化：本地 SIRD + 三属性 + 升级修正 + 跨地区播散 + DNA 收入
     function tick() {
       if (state.status !== 'playing' || state.phase !== 'mortal') return;
@@ -854,6 +1130,9 @@
         }
       }
 
+      // §5.8A3：修士修行推进（在 SIRD 与事件之后，使用当日疫情状态）
+      var cultResult = advanceCultivators(diff);
+
       // 事件后重算全局状态，供新闻与结局判定使用
       var endI = 0, endD = 0, everCount = 0;
       var firstClosed = null, firstLandClosed = null;
@@ -881,9 +1160,11 @@
       if (state.cureProgress >= 75) announceOnce('cure75', '联合解药已见全功，只待最后验方。');
       if (everCount === state.regions.length) announceOnce('allInfected', '疫病已遍及天下诸域，无一地幸免。');
 
-      // ---- M4 / §5.8B：结局与三界推进判定（解药 / 全球肃清 / 彻底统治 / 传播断绝 / 超时） ----
+      // ---- M4 / §5.8A3 / §5.8B：结局与三界推进判定（合道 / 解药 / 全球肃清 / 彻底统治 / 传播断绝 / 超时） ----
       var allInfected = everCount === state.regions.length;
-      if (state.cureProgress >= 100) {
+      if (cultResult.hedao) {
+        finish('lost', 'hedao');
+      } else if (state.cureProgress >= 100) {
         state.cureProgress = 100;
         finish('lost', 'cure');
       } else if (allInfected && endD / WORLD_POP >= WIN_DEATH_RATIO) {
@@ -900,6 +1181,7 @@
     function syncRngState() {
       state.rngState = rng.getState();
       state.eventRngState = eventRng.getState();
+      state.cultivationRngState = cultivationRng.getState();
     }
 
     function exportSave() {
@@ -924,8 +1206,29 @@
       for (var i = 0; i < state.regions.length; i++) regionById[state.regions[i].id] = state.regions[i];
       rng.setState(state.rngState);
       eventRng.setState(state.eventRngState);
+      cultivationRng.setState(state.cultivationRngState);
       recomputeModifiers();
       return state;
+    }
+
+    function getRealmCounts() {
+      var counts = [];
+      for (var r = 0; r < REALMS.length; r++) counts.push(0);
+      for (var i = 0; i < state.regions.length; i++) {
+        var rc = state.regions[i].cultivators;
+        if (!rc) continue;
+        for (var j = 0; j < REALMS.length; j++) counts[j] += rc[j] || 0;
+      }
+      return counts;
+    }
+
+    function getHighestRealm() {
+      var highest = 0;
+      for (var i = 0; i < state.cultivators.length; i++) {
+        if (state.cultivators[i].realm > highest) highest = state.cultivators[i].realm;
+      }
+      var counts = getRealmCounts();
+      return { realm: highest, name: REALMS[highest].name, count: counts[highest] };
     }
 
     function setPathogenName(name) {
@@ -952,7 +1255,9 @@
       getDifficulty: function () { return currentDifficulty(); },
       getModifiers: function () { return state.modifiers; },
       ratesAt: function (region) { return rateFor(region, state.attributes, state.modifiers); },
-      thresholdsFor: thresholdsFor
+      thresholdsFor: thresholdsFor,
+      getRealmCounts: getRealmCounts,
+      getHighestRealm: getHighestRealm
     };
   }
 
@@ -969,7 +1274,12 @@
     ENDINGS: ENDINGS,
     DIFFICULTIES: DIFFICULTIES,
     PHASES: PHASES,
+    REALMS: REALMS,
+    REALM_SUSCEPTIBILITY: REALM_SUSCEPTIBILITY,
+    CULTIVATION_THRESHOLDS: CULTIVATION_THRESHOLDS,
+    VEIN_COEFF: VEIN_COEFF,
     SAVE_VERSION: SAVE_VERSION,
+    LEGACY_SAVE_VERSION: LEGACY_SAVE_VERSION,
     constants: {
       BASE_BETA: BASE_BETA,
       BASE_RECOVERY: BASE_RECOVERY,
@@ -992,7 +1302,14 @@
       EVENT_COOLDOWN: EVENT_COOLDOWN,
       EXTINCT_THRESHOLD: EXTINCT_THRESHOLD,
       SAVE_VERSION: SAVE_VERSION,
-      PATHOGEN_NAME_MAX: PATHOGEN_NAME_MAX
+      LEGACY_SAVE_VERSION: LEGACY_SAVE_VERSION,
+      PATHOGEN_NAME_MAX: PATHOGEN_NAME_MAX,
+      CULTIVATION_THRESHOLDS: CULTIVATION_THRESHOLDS,
+      REALM_SUSCEPTIBILITY: REALM_SUSCEPTIBILITY,
+      VEIN_COEFF: VEIN_COEFF,
+      CULTIVATION_INITIAL_COUNTS: CULTIVATION_INITIAL_COUNTS,
+      OMEN_REALM: OMEN_REALM,
+      HEDAO_REALM: HEDAO_REALM
     }
   };
 });

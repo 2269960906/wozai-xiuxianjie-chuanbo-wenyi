@@ -789,7 +789,7 @@ test('M5：损坏或非法的存档被拒绝，且不破坏当前对局', () => 
   assert.throws(() => target.loadState('{not json'), /存档不是有效的 JSON/);
   assert.throws(() => target.loadState(null), /存档格式无效/);
   assert.throws(() => target.loadState([]), /存档格式无效/);
-  expectReject(s => { s.v = 2; return s; }, '版本不支持');
+  expectReject(s => { s.v = 99; return s; }, '版本不支持');
   expectReject(s => { delete s.state; return s; }, '缺少状态');
   expectReject(s => { s.state.difficulty = 'nightmare'; return s; }, '难度非法');
   expectReject(s => { s.state.day = Engine.constants.MAX_DAYS + 1; return s; }, '天数越界');
@@ -829,6 +829,32 @@ test('M5：损坏或非法的存档被拒绝，且不破坏当前对局', () => 
   expectReject(s => { s.state.phase = 'limbo'; return s; }, '界域阶段非法');
   expectReject(s => { s.state.phase = 'choice'; return s; }, '未全境染疫却处于抉择阶段');
   expectReject(s => { s.state.phase = 'underworld'; return s; }, '未全境染疫却已入地府');
+  expectReject(s => { s.state.cultivators = 'bad'; return s; }, '修士数据非数组');
+  expectReject(s => { delete s.state.cultivationRngState; return s; }, '修行随机状态缺失');
+  expectReject(s => { s.state.cultivationRngState = 0; return s; }, '修行随机状态为 0');
+  expectReject(s => { s.state.cultivators[0].realm = 0; return s; }, '修士境界越界（凡人）');
+  expectReject(s => { s.state.cultivators[0].realm = 11; return s; }, '修士境界越界（超合道）');
+  expectReject(s => { s.state.cultivators[0].progress = -1; return s; }, '修士修为为负');
+  expectReject(s => { s.state.cultivators[0].progress = Engine.CULTIVATION_THRESHOLDS[1]; return s; }, '修士修为达到阈值未突破');
+  expectReject(s => { s.state.cultivators[0].region = 'atlantis'; return s; }, '修士地区未知');
+  expectReject(s => { s.state.cultivators[0].infected = 'yes'; return s; }, '修士染疫非布尔');
+  expectReject(s => { s.state.regions[0].cultivators = []; return s; }, '地区修士统计长度不符');
+  expectReject(s => { s.state.regions[0].cultivators[3] = -1; return s; }, '地区修士统计为负');
+  expectReject(s => { delete s.state.regions[0].cultivators; return s; }, '地区修士统计缺失');
+  expectReject(s => { delete s.state.omenSeen; return s; }, '化神异象标记缺失');
+  expectReject(s => { s.state.omenSeen = 'yes'; return s; }, '化神异象标记非布尔');
+  expectReject(s => { s.state.omenSeen = true; s.state.omenDay = null; s.state.omenRegion = null; return s; }, '化神异象记录不完整');
+  expectReject(s => {
+    s.state.omenSeen = false; s.state.omenDay = null; s.state.omenRegion = null;
+    s.state.cultivators[0].realm = 5; s.state.cultivators[0].progress = 0;
+    return s;
+  }, '化神异象记录缺失');
+  expectReject(s => { s.state.status = 'lost'; s.state.ending = 'hedao'; return s; }, '合道结局缺少合道修士');
+  expectReject(s => {
+    s.state.omenSeen = true; s.state.omenDay = 0; s.state.omenRegion = 'qinglan';
+    s.state.cultivators[0].realm = 10; s.state.cultivators[0].progress = 0;
+    return s;
+  }, '合道修士与结局不一致');
 
   // 损坏读档失败后，原对局仍可正常继续
   const dayBefore = target.state.day;
@@ -837,4 +863,243 @@ test('M5：损坏或非法的存档被拒绝，且不破坏当前对局', () => 
   for (const r of target.state.regions) {
     assert.ok(Math.abs(r.S + r.I + r.R + r.D - r.pop) < 1e-3);
   }
+});
+
+test('§5.8A3：初始修士金字塔、区域统计与独立确定性', () => {
+  const game = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  const counts = game.getRealmCounts();
+  assert.deepEqual(counts, [493998509, 1200, 240, 48, 3, 0, 0, 0, 0, 0, 0]);
+  assert.equal(counts.reduce((a, b) => a + b, 0), 494000000);
+  assert.equal(game.state.cultivators.length, 1491);
+
+  // 元婴固定 3 人分居 3 个不同地区
+  const nascent = game.state.cultivators.filter(c => c.realm === 4);
+  assert.equal(nascent.length, 3);
+  assert.equal(new Set(nascent.map(c => c.region)).size, 3);
+
+  // 初始修为在 [0, 阈值) 内
+  for (const c of game.state.cultivators) {
+    assert.ok(c.realm >= 1 && c.realm <= 4);
+    assert.ok(c.progress >= 0 && c.progress < Engine.CULTIVATION_THRESHOLDS[c.realm]);
+    assert.equal(c.infected, false);
+  }
+
+  // 地区统计同步：11 行人数、凡人 = 存活人口 - 存活修士
+  let mortalSum = 0;
+  for (const r of game.state.regions) {
+    assert.ok(Array.isArray(r.cultivators) && r.cultivators.length === 11);
+    assert.ok(r.cultivators.every(n => Number.isInteger(n) && n >= 0));
+    mortalSum += r.cultivators[0];
+  }
+  assert.equal(mortalSum, 493998509);
+  assert.deepEqual(game.getHighestRealm(), { realm: 4, name: '元婴', count: 3 });
+
+  // 同种子逐位一致，不同种子不同
+  const same = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  assert.deepEqual(same.state.cultivators, game.state.cultivators);
+  assert.equal(same.state.cultivationRngState, game.state.cultivationRngState);
+  const other = Engine.createGame({ seed: 20261225, difficulty: 'normal' });
+  assert.notDeepEqual(other.state.cultivators, game.state.cultivators);
+
+  // 修行初始化不消耗传播/事件随机流
+  assert.equal(game.state.rngState, (20261224 >>> 0) || 1);
+  assert.equal(game.state.eventRngState, ((20261224 ^ 0x9E3779B9) >>> 0) || 1);
+  assert.notEqual(game.state.cultivationRngState, game.state.rngState);
+});
+
+test('§5.8A3：每日修为公式、难度系数与瘟疫压制', () => {
+  function veinAndEnv(region) {
+    const L = Math.min(5, Math.max(1, 1 + Math.round((region.wealth + region.healthcare - 0.75) * 5)));
+    const vein = Engine.VEIN_COEFF[L];
+    const x = Math.min(1, Math.max(0, (region.wealth + region.healthcare - 0.74) / 0.80));
+    return vein * (0.85 + 0.25 * x);
+  }
+
+  const normal = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  const easy = Engine.createGame({ seed: 1, difficulty: 'easy' });
+  const hard = Engine.createGame({ seed: 1, difficulty: 'hard' });
+  const idx = normal.state.cultivators.findIndex(c => c.realm <= 3 && c.progress < Engine.CULTIVATION_THRESHOLDS[c.realm] - 20);
+  assert.ok(idx >= 0);
+  const regionId = normal.state.cultivators[idx].region;
+  const expected = veinAndEnv(normal.getRegion(regionId));
+  const p0 = normal.state.cultivators[idx].progress;
+  const e0 = easy.state.cultivators[idx].progress;
+  const h0 = hard.state.cultivators[idx].progress;
+
+  normal.tick();
+  easy.tick();
+  hard.tick();
+
+  const dNormal = normal.state.cultivators[idx].progress - p0;
+  const dEasy = easy.state.cultivators[idx].progress - e0;
+  const dHard = hard.state.cultivators[idx].progress - h0;
+  assert.ok(Math.abs(dNormal - expected) < 1e-9, `普通难度日修为应为基础系数 ${expected}`);
+  assert.ok(Math.abs(dEasy - expected * 0.8) < 1e-9, '简单难度修行系数应为 0.8');
+  assert.ok(Math.abs(dHard - expected * 1.2) < 1e-9, '困难难度修行系数应为 1.2');
+
+  // 死亡占比 50% 的地区：瘟疫压制 = 1 - 0.4*0.5 = 0.8（I=0 无传染风险）
+  const suppressed = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  const idx2 = suppressed.state.cultivators.findIndex(c => c.realm <= 3 && c.progress < Engine.CULTIVATION_THRESHOLDS[c.realm] - 20);
+  const rid2 = suppressed.state.cultivators[idx2].region;
+  const reg = suppressed.getRegion(rid2);
+  reg.D = reg.pop * 0.5;
+  reg.S = reg.pop - reg.D;
+  reg.I = 0;
+  reg.R = 0;
+  const before = suppressed.state.cultivators[idx2].progress;
+  suppressed.tick();
+  const delta = suppressed.state.cultivators[idx2].progress - before;
+  assert.ok(Math.abs(delta - veinAndEnv(suppressed.getRegion(rid2)) * 0.8) < 1e-9);
+});
+
+test('§5.8A3：修士染疫停滞与境界抗性影响染疫、陨落概率', () => {
+  function controlledGame() {
+    const g = Engine.createGame({ seed: 1, difficulty: 'normal' });
+    for (const r of g.state.regions) {
+      r.S = r.pop; r.I = 0; r.R = 0; r.D = 0;
+      r.infectedEver = false;
+      r.closedLand = true; r.closedAir = true; r.closedSea = true;
+    }
+    const reg = g.getRegion('qinglan');
+    reg.S = reg.pop * 0.5;
+    reg.I = reg.pop * 0.5;
+    reg.infectedEver = true;
+    return g;
+  }
+
+  // 染疫概率：练气 0.95 vs 元婴 0.65（令区域感染力 = 1）
+  const g = controlledGame();
+  const region = g.getRegion('qinglan');
+  const baseBeta = g.ratesAt(region).beta;
+  g.state.attributes.infectivity = 0.45 / (baseBeta * 0.5);
+  const list = [];
+  for (let i = 0; i < 300; i++) {
+    list.push({ realm: 1, progress: 0, region: 'qinglan', infected: false });
+    list.push({ realm: 4, progress: 0, region: 'qinglan', infected: false });
+  }
+  g.state.cultivators = list;
+  g.tick();
+  const qiInfected = g.state.cultivators.filter(c => c.realm === 1 && c.infected).length;
+  const nascentInfected = g.state.cultivators.filter(c => c.realm === 4 && c.infected).length;
+  assert.ok(qiInfected > nascentInfected + 40, `高境界应更难染疫：练气 ${qiInfected} / 元婴 ${nascentInfected}`);
+  for (const c of g.state.cultivators) {
+    if (c.infected) assert.equal(c.progress, 0, '染疫者修行应停滞');
+    else assert.ok(c.progress > 0, '未染疫者应有修为增长');
+  }
+
+  // 陨落概率：染疫者按区域病死率 × 境界抗性判定，余者修为停滞
+  const g2 = controlledGame();
+  const region2 = g2.getRegion('qinglan');
+  const targetAlpha = 0.5 / Engine.REALM_SUSCEPTIBILITY[1];
+  g2.state.attributes.lethality = targetAlpha / (0.09 * (1.35 - 0.7 * region2.healthcare));
+  const infectedList = [];
+  for (let i = 0; i < 400; i++) {
+    infectedList.push({ realm: 1, progress: 123, region: 'qinglan', infected: true });
+    infectedList.push({ realm: 4, progress: 123, region: 'qinglan', infected: true });
+  }
+  g2.state.cultivators = infectedList;
+  g2.tick();
+  const qiSurvive = g2.state.cultivators.filter(c => c.realm === 1).length;
+  const nascentSurvive = g2.state.cultivators.filter(c => c.realm === 4).length;
+  assert.ok(nascentSurvive > qiSurvive + 15, `高境界应更少陨落：练气存活 ${qiSurvive} / 元婴存活 ${nascentSurvive}`);
+  for (const c of g2.state.cultivators) {
+    assert.equal(c.infected, true);
+    assert.equal(c.progress, 123, '染疫未陨落者修行不应增长');
+  }
+});
+
+test('§5.8A3：化神首次异象、存档续写与合道结局优先级', () => {
+  const game = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  const nascent = game.state.cultivators.filter(c => c.realm === 4);
+  assert.equal(nascent.length, 3);
+  nascent[0].progress = Engine.CULTIVATION_THRESHOLDS[4] - 0.5;
+  for (let i = 1; i < nascent.length; i++) nascent[i].progress = 0;
+  game.tick();
+  assert.equal(nascent[0].realm, 5);
+  assert.equal(game.state.omenSeen, true);
+  assert.equal(game.state.omenDay, 1);
+  assert.equal(game.state.omenRegion, nascent[0].region);
+  const omens = game.state.news.filter(n => n.text.includes('天象异动'));
+  assert.equal(omens.length, 1);
+  assert.ok(omens[0].text.includes('有修士突破元婴，晋入化神'));
+  assert.ok(omens[0].text.includes(game.getRegion(nascent[0].region).name));
+
+  // 再次有人突破化神：不重置首次异象标志与地区
+  nascent[1].progress = Engine.CULTIVATION_THRESHOLDS[4] - 0.5;
+  game.tick();
+  assert.equal(nascent[1].realm, 5);
+  assert.equal(game.state.omenDay, 1);
+  assert.equal(game.state.omenRegion, nascent[0].region);
+  assert.equal(game.state.news.filter(n => n.text.includes('天象异动')).length, 1);
+
+  // 存档往返：修士个体、修行 RNG、异象标志均逐位一致
+  const loaded = Engine.loadGame(JSON.stringify(game.exportSave()));
+  assert.equal(loaded.state.omenSeen, true);
+  assert.equal(loaded.state.omenDay, 1);
+  assert.equal(loaded.state.omenRegion, nascent[0].region);
+  assert.deepEqual(loaded.state.cultivators, game.state.cultivators);
+  assert.equal(loaded.state.cultivationRngState, game.state.cultivationRngState);
+  for (let i = 0; i < 10; i++) { game.tick(); loaded.tick(); }
+  assert.equal(loaded.toJSON(), game.toJSON());
+
+  // 合道优先级高于解药：同一日解药到 100% 与有人晋入合道同时发生，应判合道失败
+  const g = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  const target = g.state.cultivators[0];
+  target.realm = 9;
+  target.progress = Engine.CULTIVATION_THRESHOLDS[9] - 0.5;
+  g.state.omenSeen = true;
+  g.state.omenDay = 0;
+  g.state.omenRegion = target.region;
+  g.state.cureStarted = true;
+  g.state.cureStartDay = 0;
+  g.state.cureProgress = 99.99;
+  g.state.awareness = 100;
+  g.tick();
+  assert.equal(target.realm, 10);
+  assert.equal(g.state.cureProgress, 100, '同日本应达成解药');
+  assert.equal(g.state.status, 'lost');
+  assert.equal(g.state.ending, 'hedao', '合道结局应优先于解药');
+  assert.equal(g.state.endingDay, 1);
+  assert.ok(g.state.news.some(n => n.kind === 'ending' && n.text.includes('合道镇疫')));
+  assert.equal(Engine.ENDINGS.hedao.status, 'lost');
+  assert.equal(Engine.ENDINGS.hedao.label, '失败');
+  assert.equal(Engine.ENDINGS.hedao.title, '合道镇疫');
+  assert.ok(Engine.ENDINGS.hedao.text.includes('晋入合道'));
+
+  const hedaoLoaded = Engine.loadGame(JSON.stringify(g.exportSave()));
+  assert.equal(hedaoLoaded.state.ending, 'hedao');
+  assert.equal(hedaoLoaded.state.cultivators.filter(c => c.realm === 10).length, 1);
+  hedaoLoaded.tick();
+  assert.equal(hedaoLoaded.state.day, 1, '合道终局后不再推进');
+});
+
+test('§5.8A3：v1 旧版存档载入时补齐初始修行状态', () => {
+  const game = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  game.start('qinglan');
+  for (let i = 0; i < 40; i++) game.tick();
+  const raw = JSON.parse(JSON.stringify(game.exportSave()));
+  raw.v = 1;
+  delete raw.state.cultivationRngState;
+  delete raw.state.cultivators;
+  delete raw.state.omenSeen;
+  delete raw.state.omenDay;
+  delete raw.state.omenRegion;
+  for (const r of raw.state.regions) delete r.cultivators;
+  const loaded = Engine.loadGame(raw);
+  assert.equal(loaded.state.day, 40);
+  assert.equal(loaded.state.startRegion, 'qinglan');
+  assert.equal(loaded.state.cultivators.length, 1491);
+  const counts = loaded.getRealmCounts();
+  assert.deepEqual(counts.slice(1), [1200, 240, 48, 3, 0, 0, 0, 0, 0, 0]);
+  let alivePop = 0;
+  for (const r of loaded.state.regions) {
+    assert.ok(Array.isArray(r.cultivators) && r.cultivators.length === 11);
+    alivePop += Math.floor(r.pop - r.D + 1e-6);
+  }
+  assert.equal(counts[0], alivePop - 1491);
+  assert.equal(loaded.state.omenSeen, false);
+  assert.equal(loaded.getHighestRealm().name, '元婴');
+  assert.equal(loaded.exportSave().v, Engine.SAVE_VERSION);
+  loaded.tick();
+  assert.equal(loaded.state.day, 41);
 });

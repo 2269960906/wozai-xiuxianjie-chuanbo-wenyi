@@ -1492,3 +1492,223 @@ body.reduce-motion .realm-option { transition: none; }
   .realm-chosen-actions .menu-btn { min-width: 112px; padding: 8px 16px; font-size: 14.5px; }
   .realm-foot { font-size: 11px; letter-spacing: .14em; }
 }
+
+/* ===== 修士修行（§5.8A3）：修士境界面板与化神异象层 ===== */
+.cultivators-modal { width: min(560px, 100%); }
+.cultivators-modal .modal-title-wrap { flex-wrap: wrap; gap: 2px 10px; }
+.cultivators-top {
+  font-size: 12px;
+  font-family: var(--font-head);
+  color: var(--primary-dark);
+  background: var(--green-tint);
+  border: 1px solid var(--line-huaqing);
+  border-radius: 3px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.cultivators-body { padding: 2px 18px 18px; }
+.cult-intro {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.72;
+  color: var(--body);
+}
+.cult-list { display: flex; flex-direction: column; gap: 4px; }
+.cult-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  background: rgba(247, 243, 232, 0.72);
+  border: 1px solid var(--panel-border);
+  border-radius: var(--radius);
+  font-family: var(--font-head);
+}
+.cult-row .cult-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text);
+  min-width: 0;
+}
+.cult-row .cult-name em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--green-dark);
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid var(--line-huaqing);
+  border-radius: 3px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+.cult-row .cult-count {
+  font-family: var(--font-data);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary-ink);
+  white-space: nowrap;
+}
+.cult-row:first-child { background: transparent; border-style: dashed; }
+.cult-row:first-child .cult-count { color: var(--body); }
+.cult-row.top { border-color: var(--line-huaqing); background: var(--green-tint); }
+.cult-row.top .cult-count { color: var(--green-dark); }
+.cult-foot {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  font-family: var(--font-head);
+  color: var(--muted);
+  text-align: right;
+}
+
+.omen-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 44%, #1E444D 0%, #0E242B 56%, #071317 100%);
+  color: #F4EFE2;
+  font-family: var(--font-head);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.omen-layer[hidden] { display: none; }
+.omen-layer.show { opacity: 1; }
+.omen-sky { position: absolute; inset: 0; pointer-events: none; }
+.omen-ring {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 46vmin;
+  height: 46vmin;
+  margin: -23vmin 0 0 -23vmin;
+  border-radius: 50%;
+  border: 2px solid rgba(198, 232, 210, 0.45);
+  box-shadow: 0 0 46px rgba(146, 214, 190, 0.26), inset 0 0 38px rgba(146, 214, 190, 0.18);
+  opacity: 0;
+}
+.omen-layer.show .omen-ring { animation: omen-ring 3.1s ease-out forwards; }
+.omen-layer.show .omen-ring.r2 { animation-delay: 0.42s; }
+.omen-layer.show .omen-ring.r3 { animation-delay: 0.84s; }
+@keyframes omen-ring {
+  0% { opacity: 0.85; transform: scale(0.3); }
+  100% { opacity: 0; transform: scale(2.6); }
+}
+.omen-mote {
+  position: absolute;
+  bottom: -7vh;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #F4F7E7 0%, rgba(186, 230, 206, 0.6) 55%, rgba(186, 230, 206, 0) 72%);
+  opacity: 0;
+}
+.omen-layer.show .omen-mote { animation: omen-rise 3.3s ease-in forwards; }
+.omen-mote.m1 { left: 10%; animation-delay: 0.05s; }
+.omen-mote.m2 { left: 22%; width: 5px; height: 5px; animation-delay: 0.35s; }
+.omen-mote.m3 { left: 35%; width: 9px; height: 9px; animation-delay: 0.2s; }
+.omen-mote.m4 { left: 47%; animation-delay: 0.55s; }
+.omen-mote.m5 { left: 58%; width: 5px; height: 5px; animation-delay: 0.15s; }
+.omen-mote.m6 { left: 70%; width: 9px; height: 9px; animation-delay: 0.45s; }
+.omen-mote.m7 { left: 82%; animation-delay: 0.3s; }
+.omen-mote.m8 { left: 92%; width: 5px; height: 5px; animation-delay: 0.6s; }
+@keyframes omen-rise {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  16% { opacity: 0.95; }
+  100% { opacity: 0; transform: translateY(-98vh) scale(1.2); }
+}
+.omen-content {
+  position: relative;
+  z-index: 2;
+  max-width: 660px;
+  padding: 24px;
+  text-align: center;
+}
+.omen-kicker {
+  margin: 0 0 12px;
+  font-size: 14px;
+  letter-spacing: 0.5em;
+  text-indent: 0.5em;
+  color: #C9E6D6;
+}
+.omen-layer.show .omen-kicker { animation: omen-in 0.75s ease-out both; }
+.omen-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(32px, 5.2vw, 54px);
+  letter-spacing: 0.06em;
+  color: #F7F3E8;
+  text-shadow: 0 0 30px rgba(180, 232, 208, 0.55), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+.omen-layer.show .omen-title { animation: omen-in 0.9s 0.12s ease-out both; }
+@keyframes omen-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+.omen-region {
+  margin: 12px 0 0;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  color: #E3D7B7;
+  min-height: 1.2em;
+}
+.omen-layer.show .omen-region { animation: omen-in 0.9s 0.28s ease-out both; }
+.omen-sub {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  letter-spacing: 0.18em;
+  color: rgba(226, 236, 224, 0.72);
+}
+.omen-layer.show .omen-sub { animation: omen-in 0.9s 0.42s ease-out both; }
+.omen-skip {
+  appearance: none;
+  margin-top: 28px;
+  padding: 6px 18px;
+  border: 1px solid rgba(212, 231, 217, 0.36);
+  border-radius: 999px;
+  background: rgba(247, 243, 232, 0.06);
+  color: rgba(244, 239, 226, 0.82);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  cursor: pointer;
+}
+.omen-skip:hover { background: rgba(247, 243, 232, 0.14); }
+
+/* 减少动效 / 静态横幅降级 */
+.omen-layer.static { background: #12303A; transition: none; }
+.omen-layer.static .omen-ring,
+.omen-layer.static .omen-mote { display: none; }
+.omen-layer.static .omen-kicker,
+.omen-layer.static .omen-title,
+.omen-layer.static .omen-region,
+.omen-layer.static .omen-sub { animation: none; opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .omen-layer { transition: none; }
+  .omen-layer .omen-ring,
+  .omen-layer .omen-mote { display: none; }
+  .omen-layer .omen-kicker,
+  .omen-layer .omen-title,
+  .omen-layer .omen-region,
+  .omen-layer .omen-sub { animation: none; opacity: 1; transform: none; }
+}
+@media (max-width: 680px) {
+  .cultivators-body { padding: 2px 12px 14px; }
+  .cult-intro { font-size: 12.5px; }
+  .cult-row { padding: 6px 9px; }
+  .cult-foot { font-size: 11px; }
+  .omen-content { padding: 18px; }
+  .omen-kicker { font-size: 12.5px; letter-spacing: 0.4em; text-indent: 0.4em; }
+  .omen-title { font-size: clamp(26px, 7.6vw, 36px); letter-spacing: 0.03em; }
+  .omen-region { font-size: 14px; }
+  .omen-sub { font-size: 11.5px; letter-spacing: 0.1em; }
+  .omen-skip { margin-top: 22px; }
+}

@@ -18,6 +18,7 @@
       </div>
       <div class="top-right">
         <div class="top-actions">
+          <button type="button" class="top-btn" id="openCultivators" title="修士境界（C）">修士</button>
           <button type="button" class="top-btn" id="openHelp" title="玩法指引（H）">帮助</button>
           <button type="button" class="top-btn" id="openSave" title="存档与疫种名（S）">存档</button>
         </div>
@@ -358,6 +359,21 @@
     </div>
   </section>
 
+  <section class="omen-layer" id="omenLayer" hidden aria-live="assertive">
+    <div class="omen-sky" aria-hidden="true">
+      <i class="omen-ring r1"></i><i class="omen-ring r2"></i><i class="omen-ring r3"></i>
+      <i class="omen-mote m1"></i><i class="omen-mote m2"></i><i class="omen-mote m3"></i><i class="omen-mote m4"></i>
+      <i class="omen-mote m5"></i><i class="omen-mote m6"></i><i class="omen-mote m7"></i><i class="omen-mote m8"></i>
+    </div>
+    <div class="omen-content">
+      <p class="omen-kicker">天象异动</p>
+      <h2 class="omen-title">有修士突破元婴，晋入化神！</h2>
+      <p class="omen-region" id="omenRegion"></p>
+      <p class="omen-sub">灵潮倒涌 · 此界灵气为之一变 · 疫势暂歇</p>
+      <button type="button" class="omen-skip" id="omenSkip">点击任意处跳过</button>
+    </div>
+  </section>
+
   <div class="modal-mask" id="evolveModal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="evolveTitle">
       <header class="modal-head">
@@ -434,7 +450,7 @@
       <div class="help-body">
         <section>
           <h3>终局</h3>
-          <p>让疫病传遍天下（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻天庭，或入地府（两界战局后续开放）。若在同一刻病亡已达世人两成五以上，则直接达成胜利「全球肃清」。若联合解药推进到 100%、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。</p>
+          <p>让疫病传遍天下（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻天庭，或入地府（两界战局后续开放）。若在同一刻病亡已达世人两成五以上，则直接达成胜利「全球肃清」。若联合解药推进到 100%、有修士合道镇疫、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。</p>
         </section>
         <section>
           <h3>开局</h3>
@@ -453,18 +469,35 @@
           <p>警觉累积会推动各地提升防疫等级（1–3 级，依次关闭空运、海运、陆路），警觉越过门槛后联合解药启动。能力系可延缓解药、令康复者重新易感；传播系可突破封锁。解药进度到 100% 即告败。</p>
         </section>
         <section>
+          <h3>修士修行</h3>
+          <p>人界有修士隐于诸域，自练气、筑基、金丹、元婴一路苦修，境界越高越不易染疫，也越难因疫陨落。顶栏「修士」可查看各境界人数与当今最高境界。当有修士首次突破至<b>化神</b>，天象异动、灵潮倒涌（约 3 秒余，可点击跳过）；若有修士臻至<b>合道</b>，便会出手镇疫，本局立即告败。瘟疫愈盛，修士修行愈受压制。</p>
+        </section>
+        <section>
           <h3>突发事件与快报</h3>
           <p>第 8 天起，天时（助疫）与人世（反制）事件会随机发生，浮条可点击关闭；顶部「天下快报」记录里程碑、事件与终局。</p>
         </section>
         <section>
           <h3>操作</h3>
-          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>Esc</kbd> 关闭弹层。</p>
+          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>C</kbd> 修士 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>Esc</kbd> 关闭弹层。</p>
         </section>
         <section>
           <h3>存档</h3>
           <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效，或清除本机存档与设置。同一难度与种子下，同样的操作会得到同样的结果。</p>
         </section>
       </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="cultivatorsModal" hidden>
+    <div class="modal help-modal cultivators-modal" role="dialog" aria-modal="true" aria-labelledby="cultivatorsTitle">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <h2 id="cultivatorsTitle">修士境界</h2>
+          <span class="cultivators-top" id="cultivatorsTop"></span>
+        </div>
+        <button type="button" class="modal-close" id="closeCultivators" aria-label="关闭">×</button>
+      </header>
+      <div class="help-body cultivators-body" id="cultivatorsBody"></div>
     </div>
   </div>
 
