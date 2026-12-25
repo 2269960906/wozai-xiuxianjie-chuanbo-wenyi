@@ -57,6 +57,7 @@
   var eventToastTitle = document.getElementById('eventToastTitle');
   var eventToastText = document.getElementById('eventToastText');
   var endingModal = document.getElementById('endingModal');
+  var endingArt = document.getElementById('endingArt');
   var endingLabel = document.getElementById('endingLabel');
   var endingTitle = document.getElementById('endingTitle');
   var endingText = document.getElementById('endingText');
@@ -519,6 +520,10 @@
     endingLabel.textContent = meta.label + ' · 第 ' + state.day + ' 天';
     endingTitle.textContent = meta.title;
     endingText.textContent = meta.text;
+    if (endingArt) {
+      endingArt.src = 'assets/ending-' + state.ending + '.jpg';
+      endingArt.alt = meta.title + ' 插画';
+    }
     var infectedRegions = 0, dead = 0, worldPop = 0;
     for (var r = 0; r < state.regions.length; r++) {
       var rr = state.regions[r];
@@ -956,6 +961,17 @@
   });
 
   // ---- 三系进化 UI ----
+  var BRANCH_ICONS = {
+    spread: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8h10.5a2.5 2.5 0 1 0-2.4-3.2M3 12h15a2.8 2.8 0 1 1-2.7 3.6M3 16h8.5a2.2 2.2 0 1 1-2.1 2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="18.4" cy="7.6" r="1" fill="currentColor"/><circle cx="6.4" cy="20.2" r="1" fill="currentColor"/></svg>',
+    symptom: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.2c.9 2.7 3.8 4.4 3.8 8a3.8 3.8 0 0 1-7.6 0c0-1.5.7-2.7 1.6-3.7.3.9.8 1.5 1.4 1.9.1-2.5.5-4.5.8-6.2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 12.4c.5 1 1.4 1.6 1.4 2.9a1.4 1.4 0 0 1-2.8 0c0-1.3.9-1.9 1.4-2.9Z" fill="currentColor"/></svg>',
+    ability: '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4c1.9 2.2 2.7 4.8 2.2 7.4-.3 1.3-1.1 2.5-2.2 3.3-1.1-.8-1.9-2-2.2-3.3C9.3 8.8 10.1 6.2 12 4ZM4.8 9.6c2.2.1 4.1 1.1 5.4 2.8 1 1.3 1.6 2.7 1.8 4.1-2.4-.2-4.5-1.2-5.9-2.9-.9-1.1-1.3-2.5-1.3-4ZM19.2 9.6c-2.2.1-4.1 1.1-5.4 2.8-1 1.3-1.6 2.7-1.8 4.1 2.4-.2 4.5-1.2 5.9-2.9.9-1.1 1.3-2.5 1.3-4Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>'
+  };
+  var SEAL_GLYPHS = {
+    zhangqi: '瘴', wuyuan: '泉', yidao: '驿', guchong: '蛊', hansui: '寒', lihuo: '离', hanba: '旱', shizhang: '尸', yiling: '灵',
+    xiere: '热', xuanluo: '络', shigu: '骨', xuesha: '血', wuxiang: '潜', lieyi: '燎', mengyan: '梦', yuanpo: '魄', wensha: '煞', yifen: '氛',
+    yijing: '脉', shiyuan: '噬', xuanbing: '蛰', yinyang: '易', fulu: '符', danlu: '丹', fenhun: '魂', huoxin: '惑', taichu: '初'
+  };
+
   function effectText(fx) {
     var parts = [];
     function pct(v) { return (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; }
@@ -996,6 +1012,7 @@
       var br = UPG.BRANCHES[b];
       var active = br.id === activeBranch;
       html += '<button type="button" role="tab" data-branch="' + br.id + '" class="' + (active ? 'active' : '') + '" aria-selected="' + active + '">' +
+              '<span class="branch-ico" aria-hidden="true">' + (BRANCH_ICONS[br.id] || '') + '</span>' +
               br.name + (branchHasAffordable(br.id) ? '<span class="tab-dot"></span>' : '') + '</button>';
     }
     branchTabsEl.innerHTML = html;
@@ -1007,6 +1024,7 @@
   function renderUpgradeList(justBought) {
     if (justBought) justBoughtId = justBought;
     upgradeList.style.setProperty('--branch-color', BRANCH_COLORS[activeBranch] || '#4E93A6');
+    upgradeList.setAttribute('data-branch', activeBranch);
     modalDna.textContent = Math.floor(state.dna).toLocaleString('zh-CN');
     var list = UPG.UPGRADES.filter(function (u) { return u.branch === activeBranch; });
     list.sort(function (a, b) { return a.tier - b.tier; });
@@ -1068,6 +1086,7 @@
       }
 
       html += '<div class="' + cardClass + '">';
+      html += '<span class="upgrade-icon" aria-hidden="true">' + (SEAL_GLYPHS[u.id] || u.name.charAt(0)) + '</span>';
       html += '<div class="upgrade-info">';
       html += '<div class="upgrade-top"><span class="upgrade-name">' + u.name + '</span>' +
               '<span class="tier-badge">T' + u.tier + '</span>' +
