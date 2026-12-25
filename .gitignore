@@ -1,0 +1,8 @@
+node_modules/
+.qoder-credits/
+Thumbs.db
+.DS_Store
+
+# 原版研究导出物（按项目铁律不纳入仓库，仅保留报告）
+docs/plagueinc-rea-notes/*
+!docs/plagueinc-rea-notes/REPORT.md

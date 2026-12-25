@@ -1,0 +1,159 @@
+{
+  "name": "scheme-b",
+  "display_name": "焦墨金石",
+  "desc": "夜纸焦墨、金石铭文——疫出如古器铸纹的厚重玄幻叙事。暗底让高亮的疫变节点自带舞台感，适合强调压迫感与难度曲线。",
+  "style_keywords": [
+    "焦墨枯笔",
+    "金石铭文",
+    "长夜氛围",
+    "厚重"
+  ],
+  "usage_ratio": "70 夜墨 / 20 金文 / 10 铜赤",
+  "color": {
+    "primary": {
+      "100": "#F0E6CD",
+      "300": "#D8C38C",
+      "500": "#B8974A",
+      "700": "#86692E",
+      "900": "#4A3A18"
+    },
+    "secondary": {
+      "100": "#EFDCD4",
+      "300": "#C9907F",
+      "500": "#A65B4A",
+      "700": "#7A3E30",
+      "900": "#47231A"
+    },
+    "surface": {
+      "page": "#1B1E23",
+      "panel": "#24282F",
+      "panel_raised": "#2C313A",
+      "overlay": "rgba(10,12,15,0.65)"
+    },
+    "text": {
+      "heading": "#F0E6CD",
+      "body": "#C9C3B4",
+      "muted": "#7C828C",
+      "inverted": "#1B1E23"
+    },
+    "semantic": {
+      "infection": {
+        "base": "#D98A5A",
+        "soft": "#6B3A20",
+        "meaning": "疫毒/感染区"
+      },
+      "death": {
+        "base": "#D4534B",
+        "soft": "#5A1B17",
+        "meaning": "死亡/焦土"
+      },
+      "cure": {
+        "base": "#6FB3C0",
+        "soft": "#2E5963",
+        "meaning": "解药/丹鼎司进度"
+      },
+      "awareness": {
+        "base": "#D9B23E",
+        "soft": "#6E5719",
+        "meaning": "天下警觉"
+      },
+      "resource": {
+        "base": "#E4C878",
+        "soft": "#4A3A18",
+        "meaning": "疫元(DNA)"
+      },
+      "blocked": {
+        "base": "#7C828C",
+        "soft": "#2A2F36",
+        "meaning": "封关/铁闸"
+      }
+    },
+    "branch": {
+      "spread": "#6FB3C0",
+      "symptom": "#D06A52",
+      "ability": "#B8974A"
+    }
+  },
+  "typography": {
+    "display_stack": "\"ZCOOL XiaoWei\",\"SimSun\",serif",
+    "heading_stack": "\"Noto Serif SC\",\"Source Han Serif SC\",\"SimSun\",\"Songti SC\",serif",
+    "body_stack": "\"Noto Sans SC\",\"Source Han Sans SC\",\"HarmonyOS Sans SC\",\"Microsoft YaHei\",sans-serif",
+    "data_stack": "\"Georgia\",\"Noto Serif SC\",\"SimSun\",serif",
+    "scale": {
+      "display": "32px",
+      "h1": "24px",
+      "h2": "18px",
+      "body": "14px",
+      "caption": "12px",
+      "data": "16px"
+    },
+    "weights": {
+      "heading": "700",
+      "body": "400",
+      "data": "600"
+    },
+    "line_height": {
+      "body": "1.7",
+      "data": "1.4"
+    }
+  },
+  "spacing": {
+    "xs": "4px",
+    "sm": "8px",
+    "md": "16px",
+    "lg": "24px",
+    "xl": "32px"
+  },
+  "radius": {
+    "sm": "2px",
+    "md": "4px",
+    "lg": "6px",
+    "seal": "0"
+  },
+  "shadow": "0 4px 12px rgba(0,0,0,0.5)（夜色深坠）",
+  "map_language": {
+    "node": "青铜圆锭：径向渐变(#3A4048→#1B1E23)+1px 金线外环；感染=环内渗出赤色辉光，随疫力增强",
+    "diffusion": "干笔皴染(不规则多边形噪声填充, 赤褐→透明)；重灾区可见龟裂纹理",
+    "land_route": "錾刻实线(暗金 1.5px + 1px 下缘高光模拟金属刻痕)",
+    "sea_route": "浪纹金线(dash + 微波浪路径)",
+    "air_route": "细金点线(1px, dash [2,4])",
+    "closure": "铁闸=口岸处两道平行短横杠(灰 #7C828C)+锁钮圆点；解除=闸杠上滑淡出",
+    "immunity": "青碧锈色晕染(#2E5963 overlay 0.25)",
+    "awareness_band": "陆组边缘铭文飘带(金字暗底)，警觉升档点亮更多铭文"
+  },
+  "component": {
+    "material": "暗麻纸+器纹肌理(45°极淡重复斜纹)，面板 1px #3A4048 边+金线内嵌(1px #86692E inset 2px)",
+    "radius": {
+      "sm": "2px",
+      "md": "4px",
+      "lg": "6px",
+      "seal": "0"
+    },
+    "shadow": "0 4px 12px rgba(0,0,0,0.5)（夜色深坠）",
+    "panel": "背景 #24282F，标题宋体加粗+字距 0.08em，饰以两端回纹角花(内联SVG)",
+    "button_primary": "#B8974A 底 #1B1E23 字；hover 提亮至 #C9A85B；active 压暗+内影；disabled 灰化 #4A4F57 字 #7C828C",
+    "button_ghost": "透明底 1px #86692E 描边 #D8C38C 字；hover 底色 #2C313A",
+    "upgrade_card": "铭文简牌：暗底金字，三系侧边竖排篆意标签用 branch 色；费用数字金色，不足时变 #7C828C",
+    "news_ticker": "青铜诏板：底 #2C313A 描金边，急讯金字闪烁一次后转常",
+    "dna_counter": "顶部金币计数：#E4C878 数字，增减时金粒子(3-5粒,600ms)汇聚/飞散",
+    "modal": "诏书展开式(上下缘卷轴杆)，确认金字、取消灰字"
+  },
+  "mobile_390": "暗底 OLED 友好；地图上 55vh 金色节点在小屏放大 1.15x；抽屉深色贴底，tab 选中=金色下划线；触控目标≥44px",
+  "platform_notes": {
+    "douyin_minigame": "不可用 webfont；标题字体栈在部分安卓机回退为系统宋/黑，墨韵风味减但版式不塌。Canvas 内文字一律 measureText 后回退渲染；避免 filter:blur 低端机性能塌方，晕染用预烘焙径向渐变。",
+    "browser_single_file": "全部效果可用 CSS 渐变 + Canvas 2D 达成，零位图零 CDN，符合单文件 index.html 约束。"
+  },
+  "contrast_on_page_bg": {
+    "infection": 6.15,
+    "death": 4.09,
+    "cure": 7.07,
+    "awareness": 8.27,
+    "resource": 10.21,
+    "blocked": 4.32,
+    "text_heading": 13.45,
+    "btn_primary": 6.02,
+    "panel_text_on_panel": 8.42
+  },
+  "generated_at": "2026-12-24T09:41:30.838Z",
+  "source": "product-design:board (Qoder), mood images via host ImageGen pending if-Studio re-auth"
+}

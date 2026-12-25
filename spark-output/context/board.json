@@ -1,0 +1,144 @@
+{
+  "skill": "board",
+  "generated_at": "2026-12-24T09:41:46.060Z",
+  "project_name": "疫落九霄（暂定名）古代玄幻疫情模拟",
+  "selected_scheme": "C 青绿矿色",
+  "style_keywords": [
+    "青绿山水",
+    "矿物颜料",
+    "绢本设色",
+    "疆域舆图"
+  ],
+  "color": {
+    "primary": "#33697B",
+    "secondary": "#5F8A5C",
+    "neutral": {
+      "50": "#F7F3E8",
+      "100": "#F2EDE0",
+      "300": "#DACEB4",
+      "500": "#8B988F",
+      "700": "#3F4E54",
+      "900": "#122C36"
+    },
+    "semantic": {
+      "infection": "#A84B36",
+      "death": "#6E2B20",
+      "cure": "#2F6E80",
+      "awareness": "#8F6A1C",
+      "resource": "#7E6224",
+      "blocked": "#425F40"
+    },
+    "branch": {
+      "spread": "#4E93A6",
+      "symptom": "#BC5B45",
+      "ability": "#6B5B95"
+    }
+  },
+  "typography": {
+    "heading_font": "LXGW WenKai 霞鹜文楷 (OFL)",
+    "display_font": "Ma Shan Zheng 马善政毛笔楷书 (OFL)",
+    "body_font": "Noto Sans SC 思源黑体 (OFL)",
+    "data_font": "LXGW WenKai (OFL)"
+  },
+  "spacing": {
+    "xs": "4px",
+    "sm": "8px",
+    "md": "16px",
+    "lg": "24px",
+    "xl": "32px"
+  },
+  "radius": {
+    "sm": "3px",
+    "md": "6px",
+    "lg": "10px",
+    "seal": "50%"
+  },
+  "component": {
+    "button": {
+      "bg": "#33697B",
+      "color": "#F4F1E6",
+      "hover": "#3E7A8E",
+      "active": "#1F4552",
+      "disabled": "#A9B3A8"
+    },
+    "input": {
+      "border": "#7FA3AF",
+      "bg": "#F7F3E8"
+    },
+    "card": {
+      "border": "#DACEB4",
+      "bg": "#EAE3D2",
+      "head_banner": "22px branch色横幅"
+    },
+    "tag": {
+      "bg": "#E2EBE0",
+      "color": "#425F40"
+    }
+  },
+  "tokens_file": "design/design-tokens.json",
+  "touchpoints": [
+    {
+      "id": 1,
+      "name": "标题·选疫种",
+      "emotions": [
+        "好奇",
+        "抉择"
+      ],
+      "pain_level": "low"
+    },
+    {
+      "id": 2,
+      "name": "地图点选零号",
+      "emotions": [
+        "谋划",
+        "期待"
+      ],
+      "pain_level": "low",
+      "override": {
+        "color": {
+          "accent": "#A84B36"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "逐日扩散观察",
+      "emotions": [
+        "焦灼",
+        "暗涌"
+      ],
+      "pain_level": "medium"
+    },
+    {
+      "id": 4,
+      "name": "升级树购入",
+      "emotions": [
+        "获得感"
+      ],
+      "pain_level": "low"
+    },
+    {
+      "id": 5,
+      "name": "封关与解药竞赛",
+      "emotions": [
+        "压迫",
+        "紧迫"
+      ],
+      "pain_level": "high",
+      "override": {
+        "color": {
+          "accent": "#2F6E80"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "name": "结局判定",
+      "emotions": [
+        "震撼",
+        "释然"
+      ],
+      "pain_level": "peak"
+    }
+  ]
+}

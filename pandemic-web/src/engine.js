@@ -1,0 +1,998 @@
+// 纯逻辑模拟引擎（无 DOM 依赖，可在浏览器与 Node 中运行）
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./data.js'), require('./upgrades.js'), require('./events.js'));
+  else root.Engine = factory(root.WorldData, root.UpgradeData, root.EventData);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (WorldData, UpgradeData, EventData) {
+  'use strict';
+
+  // ---- 数值常量（全部原创，后续平衡再调）----
+  var BASE_BETA = 0.55;          // 基准传播率
+  var BASE_RECOVERY = 0.11;      // 基准康复率
+  var BASE_DEATH = 0.09;         // 基准死亡率系数
+  var DNA_PER_CASE = 2e-6;       // 每新增 1 例感染的 DNA 收入
+  var START_DNA = 15;            // 开局 DNA
+  var START_INFECTED = 10;
+  var SEED_MIN = 2;              // 跨地区播散时的最少输入病例
+  var SEED_MAX = 6;
+  var BASE_ATTRIBUTES = { infectivity: 0.45, severity: 0.30, lethality: 0.10 };
+
+  // M3：防疫等级、全球警觉与解药竞赛
+  var PROTECTION_BETA_REDUCTION = 0.12; // 每级防疫降低本地传播率 12%
+  var PROTECTION_BASE = 18;             // 一级警戒（关闭空运）基础门槛
+  var PROTECTION_HEALTH_GAP = 24;       // 医疗越弱，门槛越高（0~24）
+  var PROTECTION_STEP = 22;             // 每升一级防疫的门槛间隔
+  var AWARENESS_PROTECTION_WEIGHT = 0.45; // 全球警觉对地区防疫压力的贡献上限（100 警觉 → 45 压力，不足以单独升到 2/3 级）
+  var LOCAL_PRESSURE_MULT = 600;        // 本地感染/死亡对封锁压力的贡献
+  var AWARENESS_TARGET_I = 900;         // 在感人群比例 -> 警觉目标
+  var AWARENESS_TARGET_D = 4500;        // 累计死亡比例 -> 警觉目标
+  var AWARENESS_APPROACH = 0.035;       // 每日向目标警觉靠拢的比例
+  var CURE_START_AWARENESS = 35;        // 警觉达到该值启动联合解药研究
+  var CURE_BASE_RATE = 4.8;            // 解药基础日进度（百分点/天）
+  var SAVE_VERSION = 1;                 // 存档格式版本
+
+  // M4：难度、随机事件、新闻与结局
+  var MAX_DAYS = 1000;                  // 超出时限（天）
+  var WIN_DEATH_RATIO = 0.25;           // 胜利所需的全球死亡人口比例
+  var EVENT_START_DAY = 8;              // 最早可能出现随机事件的天数
+  var EVENT_CHANCE = 0.045;             // 冷却结束后每日触发概率
+  var EVENT_COOLDOWN = 10;              // 两次事件的最小间隔天数
+  var NEWS_CAP = 120;                   // 新闻保留条数上限
+  var EVENT_LOG_CAP = 80;               // 事件记录保留条数上限
+  var EXTINCT_THRESHOLD = 0.5;          // 全球活跃病例低于此值视为传播断绝
+
+  // §5.8B：三界推进阶段（mortal 人界 → choice 抉择 → heaven 天庭 / underworld 地府）
+  var PHASES = ['mortal', 'choice', 'heaven', 'underworld'];
+
+  var DIFFICULTIES = {
+    easy:   { id: 'easy',   name: '简单', startDna: 25, dnaGain: 1.25, awarenessMult: 0.85, cureMult: 0.8 },
+    normal: { id: 'normal', name: '普通', startDna: 15, dnaGain: 1.0,  awarenessMult: 1.0,  cureMult: 1.0 },
+    hard:   { id: 'hard',   name: '困难', startDna: 10, dnaGain: 0.9,  awarenessMult: 1.05,  cureMult: 1.05 }
+  };
+
+  var ENDINGS = {
+    purge: {
+      id: 'purge', status: 'won', label: '胜利', title: '全球肃清',
+      text: '疫病席卷诸域，天下死伤枕藉，旧日秩序尽数倾覆。'
+    },
+    cure: {
+      id: 'cure', status: 'lost', label: '失败', title: '解药问世',
+      text: '联合丹阁炼成解药，瘟疫终被扑灭。'
+    },
+    collapse: {
+      id: 'collapse', status: 'lost', label: '失败', title: '传播断绝',
+      text: '疫种未及蔓延便已断绝，零号疫区重归平静。'
+    },
+    timeout: {
+      id: 'timeout', status: 'lost', label: '失败', title: '时限已至',
+      text: '大劫迁延千日，天下疲敝，疫种终未成势。'
+    }
+  };
+
+  // 航线流量系数：每日播散概率 = 来源地感染率 * 系数
+  var TRAFFIC = {
+    land: 25,
+    air: 45,
+    sea: 35
+  };
+  // 来源地已关闭该类口岸时，输出概率打折（不归零，避免未染疫地区被永久隔绝）
+  var SOURCE_CLOSED_EXPORT = 0.3;
+
+  var CLIMATE_TRANSMISSION = {
+    cold: 0.85,
+    temperate: 1.0,
+    humid: 1.12,
+    arid: 0.9,
+    hot: 0.88
+  };
+
+  // 确定性 PRNG（mulberry32），同种子 + 同操作 => 同结果
+  function createRng(seed) {
+    var a = (seed >>> 0) || 1;
+    function next() {
+      a = (a + 0x6D2B79F5) | 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    return {
+      next: next,
+      int: function (min, max) { return min + Math.floor(next() * (max - min + 1)); },
+      range: function (min, max) { return min + next() * (max - min); },
+      pick: function (arr) { return arr[Math.floor(next() * arr.length)]; },
+      getState: function () { return a >>> 0; },
+      setState: function (v) { a = (v >>> 0) || 1; }
+    };
+  }
+
+  function emptyModifiers() {
+    return {
+      infectivity: 0, severity: 0, lethality: 0,
+      recoveryMult: 0, deathMult: 0,
+      landSpreadMult: 0, airSpreadMult: 0, seaSpreadMult: 0,
+      dnaMult: 0, envFlat: 0, wealthBonus: 0, cureSlow: 0, waning: 0,
+      climate: {}
+    };
+  }
+
+  function addEffects(mods, fx) {
+    if (!fx) return;
+    if (fx.infectivity) mods.infectivity += fx.infectivity;
+    if (fx.severity) mods.severity += fx.severity;
+    if (fx.lethality) mods.lethality += fx.lethality;
+    if (fx.recoveryMult) mods.recoveryMult += fx.recoveryMult;
+    if (fx.deathMult) mods.deathMult += fx.deathMult;
+    if (fx.landSpreadMult) mods.landSpreadMult += fx.landSpreadMult;
+    if (fx.airSpreadMult) mods.airSpreadMult += fx.airSpreadMult;
+    if (fx.seaSpreadMult) mods.seaSpreadMult += fx.seaSpreadMult;
+    if (fx.dnaMult) mods.dnaMult += fx.dnaMult;
+    if (fx.envFlat) mods.envFlat += fx.envFlat;
+    if (fx.wealthBonus) mods.wealthBonus += fx.wealthBonus;
+    if (fx.cureSlow) mods.cureSlow += fx.cureSlow;
+    if (fx.waning) mods.waning += fx.waning;
+    if (fx.climate) {
+      for (var c in fx.climate) {
+        if (Object.prototype.hasOwnProperty.call(fx.climate, c)) {
+          mods.climate[c] = (mods.climate[c] || 0) + fx.climate[c];
+        }
+      }
+    }
+  }
+
+  function rateFor(region, attrs, mods) {
+    mods = mods || emptyModifiers();
+    var climateFactor = (CLIMATE_TRANSMISSION[region.climate] || 1) + (mods.climate[region.climate] || 0) + mods.envFlat;
+    if (climateFactor < 0.15) climateFactor = 0.15;
+    var wealthFactor = (1.08 - 0.25 * region.wealth) + mods.wealthBonus;
+    if (wealthFactor < 0.2) wealthFactor = 0.2;
+    var env = climateFactor * wealthFactor;
+
+    var protection = region.protectionLevel || 0;
+    var protectionFactor = 1 - PROTECTION_BETA_REDUCTION * protection;
+    if (protectionFactor < 0.25) protectionFactor = 0.25;
+
+    var beta = BASE_BETA * attrs.infectivity * env * protectionFactor;
+    var gamma = BASE_RECOVERY * (0.6 + 0.8 * region.healthcare) * Math.max(0.15, 1 + mods.recoveryMult);
+    var alpha = BASE_DEATH * attrs.lethality * (1.35 - 0.7 * region.healthcare) * Math.max(0, 1 + mods.deathMult);
+    return { beta: beta, gamma: gamma, alpha: alpha };
+  }
+
+  // 防疫升级门槛：依次关闭空运 / 海运 / 陆路（医疗越弱，门槛越高）
+  function thresholdsFor(region) {
+    var base = PROTECTION_BASE + PROTECTION_HEALTH_GAP * (1 - region.healthcare);
+    return [base, base + PROTECTION_STEP, base + PROTECTION_STEP * 2];
+  }
+
+  var WORLD_POP = 0;
+  for (var wp = 0; wp < WorldData.REGIONS.length; wp++) WORLD_POP += WorldData.REGIONS[wp].pop;
+
+  var PATHOGEN_NAME_MAX = 12;
+
+  function isFiniteNumber(v) { return typeof v === 'number' && isFinite(v); }
+  function isInteger(v) { return isFiniteNumber(v) && Math.floor(v) === v; }
+  function saveFail(msg) { throw new Error('存档损坏：' + msg); }
+
+  function parseSaveInput(input) {
+    var raw = input;
+    if (typeof raw === 'string') {
+      try { raw = JSON.parse(raw); } catch (e) { throw new Error('存档不是有效的 JSON'); }
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('存档格式无效');
+    if (raw.v !== SAVE_VERSION) throw new Error('存档版本不受支持');
+    if (!raw.state || typeof raw.state !== 'object' || Array.isArray(raw.state)) throw new Error('存档缺少游戏状态');
+    return raw.state;
+  }
+
+  // 校验存档状态并重建为可运行的状态对象；静态地区资料一律以 WorldData 为准
+  function buildStateFromSave(s) {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) saveFail('状态格式无效');
+    if (!isInteger(s.day) || s.day < 0 || s.day > MAX_DAYS) saveFail('天数越界');
+    if (!DIFFICULTIES[s.difficulty]) saveFail('难度无效');
+    if (!isInteger(s.seed) || s.seed < 0 || s.seed > 0xFFFFFFFF) saveFail('种子无效');
+    if (!isInteger(s.rngState) || s.rngState <= 0 || s.rngState > 0xFFFFFFFF) saveFail('随机数状态无效');
+    if (!isInteger(s.eventRngState) || s.eventRngState <= 0 || s.eventRngState > 0xFFFFFFFF) saveFail('事件随机数状态无效');
+    if (!isFiniteNumber(s.dna) || s.dna < 0) saveFail('DNA 数值无效');
+
+    if (s.status !== 'playing' && s.status !== 'won' && s.status !== 'lost') saveFail('游戏状态无效');
+    var ending = s.ending === undefined ? null : s.ending;
+    if (ending !== null) {
+      if (!ENDINGS[ending]) saveFail('结局无效');
+      if (ENDINGS[ending].status !== s.status) saveFail('结局与胜负状态不一致');
+    } else if (s.status !== 'playing') saveFail('缺少结局');
+    var endingDay = (s.endingDay === undefined || s.endingDay === null) ? null : s.endingDay;
+    if (endingDay !== null && (!isInteger(endingDay) || endingDay < 0 || endingDay > MAX_DAYS)) saveFail('结局天数无效');
+
+    var phase = s.phase === undefined ? 'mortal' : s.phase;
+    if (PHASES.indexOf(phase) < 0) saveFail('界域阶段无效');
+
+    var startRegion = (s.startRegion === undefined || s.startRegion === null) ? null : s.startRegion;
+    if (startRegion !== null && (typeof startRegion !== 'string' || !WorldData.byId[startRegion])) saveFail('起始地区无效');
+    var pathogenName = typeof s.pathogenName === 'string' ? s.pathogenName.slice(0, PATHOGEN_NAME_MAX) : '';
+
+    if (!isFiniteNumber(s.totalInfectedEver) || s.totalInfectedEver < 0) saveFail('累计感染数无效');
+    if (!isFiniteNumber(s.awareness) || s.awareness < 0 || s.awareness > 100) saveFail('警觉数值无效');
+    if (!isFiniteNumber(s.cureProgress) || s.cureProgress < 0 || s.cureProgress > 100) saveFail('解药进度无效');
+    var cureStarted = !!s.cureStarted;
+    var cureStartDay = (s.cureStartDay === undefined || s.cureStartDay === null) ? null : s.cureStartDay;
+    if (cureStartDay !== null && (!isInteger(cureStartDay) || cureStartDay < 0 || cureStartDay > MAX_DAYS)) saveFail('解药启动天数无效');
+    if (cureStarted && cureStartDay === null) saveFail('解药启动记录缺失');
+    if (!isFiniteNumber(s.cureDaily) || s.cureDaily < 0) saveFail('解药日进度无效');
+
+    var lastEventDay = s.lastEventDay === undefined ? -999 : s.lastEventDay;
+    if (!isInteger(lastEventDay)) saveFail('事件天数无效');
+    var lastEventId = (s.lastEventId === undefined || s.lastEventId === null) ? null : s.lastEventId;
+    if (lastEventId !== null && (typeof lastEventId !== 'string' || !EventData.byId[lastEventId])) saveFail('上次事件无效');
+
+    // 地区：数量、id、人口守恒、动态字段范围
+    if (!Array.isArray(s.regions)) saveFail('地区列表缺失');
+    var savedById = {};
+    for (var i = 0; i < s.regions.length; i++) {
+      var sr = s.regions[i];
+      if (!sr || typeof sr !== 'object' || typeof sr.id !== 'string' || !WorldData.byId[sr.id]) saveFail('存在未知地区');
+      if (savedById[sr.id]) saveFail('地区重复：' + sr.id);
+      savedById[sr.id] = sr;
+    }
+    if (Object.keys(savedById).length !== WorldData.REGIONS.length) saveFail('地区数量不符');
+    var regions = WorldData.REGIONS.map(function (base) {
+      var src = savedById[base.id];
+      var S = src.S, I = src.I, R = src.R, D = src.D;
+      if (!isFiniteNumber(S) || !isFiniteNumber(I) || !isFiniteNumber(R) || !isFiniteNumber(D)) saveFail(base.name + ' 人口数值无效');
+      if (S < 0 || I < 0 || R < 0 || D < 0) saveFail(base.name + ' 人口数值为负');
+      var total = S + I + R + D;
+      if (Math.abs(total - base.pop) > Math.max(1e-2, base.pop * 1e-9)) saveFail(base.name + ' 人口不守恒');
+      var lvl = src.protectionLevel === undefined ? 0 : src.protectionLevel;
+      if (!isInteger(lvl) || lvl < 0 || lvl > 3) saveFail(base.name + ' 防疫等级无效');
+      for (var f = 0; f < 3; f++) {
+        var flag = ['closedLand', 'closedAir', 'closedSea'][f];
+        if (src[flag] !== undefined && typeof src[flag] !== 'boolean') saveFail(base.name + ' 口岸状态无效');
+      }
+      if (src.infectedEver !== undefined && typeof src.infectedEver !== 'boolean') saveFail(base.name + ' 感染标记无效');
+      return {
+        id: base.id,
+        name: base.name,
+        group: base.group,
+        pop: base.pop,
+        S: S, I: I, R: R, D: D,
+        climate: base.climate,
+        wealth: base.wealth,
+        healthcare: base.healthcare,
+        land: base.land.slice(),
+        air: base.air.slice(),
+        sea: base.sea.slice(),
+        closedLand: !!src.closedLand,
+        closedAir: !!src.closedAir,
+        closedSea: !!src.closedSea,
+        protectionLevel: lvl,
+        infectedEver: !!src.infectedEver
+      };
+    });
+
+    // 升级：id 合法、等级上限、前置与互斥一致
+    var rawUpgrades = s.upgrades === undefined ? {} : s.upgrades;
+    if (!rawUpgrades || typeof rawUpgrades !== 'object' || Array.isArray(rawUpgrades)) saveFail('升级数据无效');
+    var upgrades = {};
+    for (var uid in rawUpgrades) {
+      if (!Object.prototype.hasOwnProperty.call(rawUpgrades, uid)) continue;
+      var u = UpgradeData.byId[uid];
+      if (!u) saveFail('未知升级：' + uid);
+      var ulv = rawUpgrades[uid];
+      if (!isInteger(ulv) || ulv < 0 || ulv > u.costs.length) saveFail('升级等级无效：' + uid);
+      if (ulv > 0) upgrades[uid] = ulv;
+    }
+    for (var ownedId in upgrades) {
+      var owned = UpgradeData.byId[ownedId];
+      if (owned.requires) {
+        for (var reqId in owned.requires) {
+          if ((upgrades[reqId] || 0) < owned.requires[reqId]) saveFail('升级前置缺失：' + ownedId);
+        }
+      }
+      if (owned.excludes) {
+        for (var ex = 0; ex < owned.excludes.length; ex++) {
+          if (upgrades[owned.excludes[ex]] > 0) saveFail('互斥升级同时存在');
+        }
+      }
+    }
+
+    // 临时事件
+    var rawTimed = s.timedEvents === undefined ? [] : s.timedEvents;
+    if (!Array.isArray(rawTimed)) saveFail('临时事件数据无效');
+    var timedEvents = [];
+    for (var ti = 0; ti < rawTimed.length; ti++) {
+      var te = rawTimed[ti];
+      if (!te || typeof te !== 'object' || typeof te.eventId !== 'string' || !EventData.byId[te.eventId]) saveFail('临时事件无效');
+      var tev = EventData.byId[te.eventId];
+      if (!isInteger(te.daysLeft) || te.daysLeft < 1 || te.daysLeft > tev.duration) saveFail('临时事件时长无效');
+      timedEvents.push({ eventId: te.eventId, daysLeft: te.daysLeft });
+    }
+
+    // 事件记录
+    var rawLog = s.eventLog === undefined ? [] : s.eventLog;
+    if (!Array.isArray(rawLog)) saveFail('事件记录无效');
+    var eventLog = [];
+    for (var li = 0; li < rawLog.length; li++) {
+      var le = rawLog[li];
+      if (!le || typeof le !== 'object' || !isInteger(le.day) || typeof le.id !== 'string' ||
+          typeof le.name !== 'string' || typeof le.tone !== 'string' || typeof le.text !== 'string' || typeof le.desc !== 'string') {
+        saveFail('事件记录条目无效');
+      }
+      eventLog.push({ day: le.day, id: le.id, name: le.name, tone: le.tone, text: le.text, desc: le.desc });
+    }
+    if (eventLog.length > EVENT_LOG_CAP) eventLog = eventLog.slice(-EVENT_LOG_CAP);
+
+    // 新闻与去重表
+    var rawNews = s.news === undefined ? [] : s.news;
+    if (!Array.isArray(rawNews)) saveFail('新闻记录无效');
+    var news = [];
+    for (var ni = 0; ni < rawNews.length; ni++) {
+      var ne = rawNews[ni];
+      if (!ne || typeof ne !== 'object' || !isInteger(ne.day) || ne.day < 0 || typeof ne.kind !== 'string' || !ne.kind || typeof ne.text !== 'string') {
+        saveFail('新闻条目无效');
+      }
+      news.push({ day: ne.day, kind: ne.kind, text: ne.text });
+    }
+    if (news.length > NEWS_CAP) news = news.slice(-NEWS_CAP);
+    var rawSeen = s.newsSeen === undefined ? {} : s.newsSeen;
+    if (!rawSeen || typeof rawSeen !== 'object' || Array.isArray(rawSeen)) saveFail('新闻去重表无效');
+    var newsSeen = {};
+    for (var sk in rawSeen) {
+      if (!Object.prototype.hasOwnProperty.call(rawSeen, sk)) continue;
+      if (typeof rawSeen[sk] !== 'boolean') saveFail('新闻去重表条目无效');
+      if (rawSeen[sk]) newsSeen[sk] = true;
+    }
+
+    if (phase !== 'mortal') {
+      var allEver = true;
+      for (var pi = 0; pi < regions.length; pi++) {
+        if (!regions[pi].infectedEver) { allEver = false; break; }
+      }
+      if (!allEver) saveFail('界域阶段与感染状态不一致');
+    }
+
+    var rawPlayerLog = s.log === undefined ? [] : s.log;
+    if (!Array.isArray(rawPlayerLog)) saveFail('日志数据无效');
+
+    return {
+      day: s.day,
+      difficulty: s.difficulty,
+      phase: phase,
+      seed: s.seed,
+      rngState: s.rngState,
+      eventRngState: s.eventRngState,
+      pathogenName: pathogenName,
+      dna: s.dna,
+      totalInfectedEver: s.totalInfectedEver,
+      awareness: s.awareness,
+      cureProgress: s.cureProgress,
+      cureStarted: cureStarted,
+      cureStartDay: cureStartDay,
+      cureDaily: s.cureDaily,
+      status: s.status,
+      ending: ending,
+      endingDay: endingDay,
+      startRegion: startRegion,
+      attributes: {
+        infectivity: BASE_ATTRIBUTES.infectivity,
+        severity: BASE_ATTRIBUTES.severity,
+        lethality: BASE_ATTRIBUTES.lethality
+      },
+      modifiers: emptyModifiers(),
+      timedEvents: timedEvents,
+      lastEventDay: lastEventDay,
+      lastEventId: lastEventId,
+      eventLog: eventLog,
+      news: news,
+      newsSeen: newsSeen,
+      regions: regions,
+      upgrades: upgrades,
+      log: rawPlayerLog.slice()
+    };
+  }
+
+  function createGame(options) {
+    options = options || {};
+    var seed = (options.seed === undefined ? 20261224 : options.seed) >>> 0;
+    var difficulty = DIFFICULTIES[options.difficulty] ? options.difficulty : 'normal';
+    var startDna = DIFFICULTIES[difficulty].startDna;
+
+    var regions = WorldData.REGIONS.map(function (r) {
+      return {
+        id: r.id,
+        name: r.name,
+        group: r.group,
+        pop: r.pop,
+        S: r.pop, I: 0, R: 0, D: 0,
+        climate: r.climate,
+        wealth: r.wealth,
+        healthcare: r.healthcare,
+        land: r.land.slice(),
+        air: r.air.slice(),
+        sea: r.sea.slice(),
+        closedLand: false,
+        closedAir: false,
+        closedSea: false,
+        protectionLevel: 0,
+        infectedEver: false
+      };
+    });
+
+    var rngSeed = (seed >>> 0) || 1;
+    var eventSeed = ((seed ^ 0x9E3779B9) >>> 0) || 1;
+
+    var state = {
+      day: 0,
+      difficulty: difficulty,
+      phase: 'mortal',
+      seed: seed,
+      rngState: rngSeed,
+      eventRngState: eventSeed,
+      pathogenName: '',
+      dna: startDna,
+      totalInfectedEver: 0,
+      awareness: 0,
+      cureProgress: 0,
+      cureStarted: false,
+      cureStartDay: null,
+      cureDaily: 0,
+      status: 'playing',
+      ending: null,
+      endingDay: null,
+      startRegion: null,
+      attributes: { infectivity: BASE_ATTRIBUTES.infectivity, severity: BASE_ATTRIBUTES.severity, lethality: BASE_ATTRIBUTES.lethality },
+      modifiers: emptyModifiers(),
+      timedEvents: [],
+      lastEventDay: -999,
+      lastEventId: null,
+      eventLog: [],
+      news: [],
+      newsSeen: {},
+      regions: regions,
+      upgrades: {},
+      log: []
+    };
+
+    var rng = createRng(rngSeed);
+    // 事件用独立随机流，避免随机事件改变原有的航线播散序列
+    var eventRng = createRng(eventSeed);
+    var regionById = {};
+    for (var ri = 0; ri < regions.length; ri++) regionById[regions[ri].id] = regions[ri];
+
+    function currentDifficulty() {
+      return DIFFICULTIES[state.difficulty] || DIFFICULTIES.normal;
+    }
+
+    function setDifficulty(name) {
+      if (!DIFFICULTIES[name]) return false;
+      if (state.startRegion || state.day > 0) return false;
+      state.difficulty = name;
+      state.dna = DIFFICULTIES[name].startDna;
+      return true;
+    }
+
+    function pushNews(day, kind, text) {
+      state.news.push({ day: day, kind: kind, text: text });
+      if (state.news.length > NEWS_CAP) state.news.shift();
+    }
+
+    function announceOnce(key, text, kind) {
+      if (state.newsSeen[key]) return;
+      state.newsSeen[key] = true;
+      pushNews(state.day, kind || 'milestone', text);
+    }
+
+    function enterChoice() {
+      if (state.phase !== 'mortal') return;
+      state.phase = 'choice';
+      pushNews(state.day, 'milestone', '人界诸域尽染疫气，人界已归疫病统治——可攻天庭，或入地府。');
+    }
+
+    function chooseRealm(realm) {
+      if (state.phase !== 'choice') return false;
+      if (realm !== 'heaven' && realm !== 'underworld') return false;
+      state.phase = realm;
+      pushNews(state.day, 'milestone', realm === 'heaven' ? '疫旗直指云阶：攻打天庭。' : '疫旗沉入幽冥：侵入地府。');
+      return true;
+    }
+
+    function finish(status, ending) {
+      if (state.status !== 'playing') return;
+      state.status = status;
+      state.ending = ending;
+      state.endingDay = state.day;
+      var meta = ENDINGS[ending];
+      if (meta) pushNews(state.day, 'ending', meta.label + '·' + meta.title + '：' + meta.text);
+    }
+
+    function recomputeModifiers() {
+      var mods = emptyModifiers();
+      for (var id in state.upgrades) {
+        if (!Object.prototype.hasOwnProperty.call(state.upgrades, id)) continue;
+        var u = UpgradeData.byId[id];
+        if (!u) continue;
+        var lvl = state.upgrades[id];
+        for (var l = 0; l < lvl; l++) addEffects(mods, u.effects);
+      }
+      for (var t = 0; t < state.timedEvents.length; t++) {
+        var ev = EventData && EventData.byId[state.timedEvents[t].eventId];
+        if (ev && ev.effects) addEffects(mods, ev.effects);
+      }
+      state.modifiers = mods;
+      state.attributes.infectivity = BASE_ATTRIBUTES.infectivity + mods.infectivity;
+      state.attributes.severity = BASE_ATTRIBUTES.severity + mods.severity;
+      state.attributes.lethality = BASE_ATTRIBUTES.lethality + mods.lethality;
+    }
+
+    function getRegion(id) {
+      return regionById[id] || null;
+    }
+
+    function getUpgradeLevel(id) {
+      return state.upgrades[id] || 0;
+    }
+
+    function isExcludedByOwned(u) {
+      if (!u.excludes) return null;
+      for (var i = 0; i < u.excludes.length; i++) {
+        if (getUpgradeLevel(u.excludes[i]) > 0) return UpgradeData.byId[u.excludes[i]] || { id: u.excludes[i] };
+      }
+      return null;
+    }
+
+    function ownsExcluding(id) {
+      for (var ownedId in state.upgrades) {
+        if (!Object.prototype.hasOwnProperty.call(state.upgrades, ownedId) || !state.upgrades[ownedId]) continue;
+        var owned = UpgradeData.byId[ownedId];
+        if (owned && owned.excludes && owned.excludes.indexOf(id) >= 0) return owned;
+      }
+      return null;
+    }
+
+    function canBuyUpgrade(id) {
+      var u = UpgradeData.byId[id];
+      if (!u) return { ok: false, reason: 'unknown', message: '未知的进化' };
+      var lvl = getUpgradeLevel(id);
+      if (lvl >= u.costs.length) return { ok: false, reason: 'maxed', message: '已满级' };
+
+      if (u.requires) {
+        for (var reqId in u.requires) {
+          if (!Object.prototype.hasOwnProperty.call(u.requires, reqId)) continue;
+          if (getUpgradeLevel(reqId) < u.requires[reqId]) {
+            var reqU = UpgradeData.byId[reqId];
+            return {
+              ok: false, reason: 'requires',
+              message: '需先解锁「' + (reqU ? reqU.name : reqId) + '」Lv.' + u.requires[reqId]
+            };
+          }
+        }
+      }
+
+      var blocked = isExcludedByOwned(u) || ownsExcluding(id);
+      if (blocked) return { ok: false, reason: 'excluded', message: '与「' + blocked.name + '」互斥' };
+
+      var cost = u.costs[lvl];
+      if (state.dna + 1e-9 < cost) return { ok: false, reason: 'dna', message: 'DNA 不足', cost: cost };
+      return { ok: true, reason: '', cost: cost, nextLevel: lvl + 1 };
+    }
+
+    function buyUpgrade(id) {
+      var check = canBuyUpgrade(id);
+      if (!check.ok) return check;
+      state.dna -= check.cost;
+      state.upgrades[id] = check.nextLevel;
+      recomputeModifiers();
+      return { ok: true, cost: check.cost, level: check.nextLevel };
+    }
+
+    function start(regionId) {
+      var r = getRegion(regionId);
+      if (!r) return false;
+      state.startRegion = regionId;
+      var initial = Math.min(r.S, START_INFECTED);
+      r.I = initial;
+      r.S -= initial;
+      r.infectedEver = true;
+      state.totalInfectedEver += initial;
+      return true;
+    }
+
+    // 口岸封闭按「目的地是否封闭该类口岸」判定：防疫是拒疫于门外，不阻止已染疫地区向外输出
+    function routeClosedFor(route, dest) {
+      if (route.type === 'land') return !!dest.closedLand;
+      if (route.type === 'air') return !!dest.closedAir;
+      return !!dest.closedSea;
+    }
+
+    function hasOpenFrontier() {
+      var routes = WorldData.ROUTES;
+      for (var k = 0; k < routes.length; k++) {
+        var route = routes[k];
+        var ra = regionById[route.a], rb = regionById[route.b];
+        if (!ra || !rb) continue;
+        if (ra.I > 0 && rb.I === 0 && rb.S > 0 && !routeClosedFor(route, rb)) return true;
+        if (rb.I > 0 && ra.I === 0 && ra.S > 0 && !routeClosedFor(route, ra)) return true;
+      }
+      return false;
+    }
+
+    function applyEvent(ev, info) {
+      var targetName = '';
+      if (ev.instant) {
+        if (ev.instant.dna) state.dna = Math.max(0, state.dna + ev.instant.dna);
+        if (ev.instant.awareness) state.awareness = Math.max(0, Math.min(100, state.awareness + ev.instant.awareness));
+        if (ev.instant.cureProgress) state.cureProgress = Math.max(0, Math.min(100, state.cureProgress + ev.instant.cureProgress));
+        if (ev.instant.seedCases) {
+          var candidates = [];
+          for (var i = 0; i < state.regions.length; i++) {
+            var r = state.regions[i];
+            if (r.I === 0 && r.S > 0 && !r.infectedEver) candidates.push(r);
+          }
+          if (!candidates.length) {
+            for (var j = 0; j < state.regions.length; j++) {
+              var r2 = state.regions[j];
+              if (r2.I === 0 && r2.S > 0) candidates.push(r2);
+            }
+          }
+          if (candidates.length) {
+            var target = eventRng.pick(candidates);
+            var sc = ev.instant.seedCases;
+            var cases = eventRng.int(sc.min, sc.max);
+            if (cases > target.S) cases = target.S;
+            if (cases > 0) {
+              target.I += cases;
+              target.S -= cases;
+              target.infectedEver = true;
+              targetName = target.name;
+              state.totalInfectedEver += cases;
+            }
+          }
+        }
+      }
+      if (ev.effects && ev.duration) {
+        state.timedEvents.push({ eventId: ev.id, daysLeft: ev.duration });
+        recomputeModifiers();
+      }
+      var text = ev.news.replace('{region}', targetName || '某地');
+      state.lastEventDay = state.day;
+      state.lastEventId = ev.id;
+      state.eventLog.push({ day: state.day, id: ev.id, name: ev.name, tone: ev.tone, text: text, desc: ev.desc || '' });
+      if (state.eventLog.length > EVENT_LOG_CAP) state.eventLog.shift();
+      pushNews(state.day, 'event', text);
+    }
+
+    // 每日演化：本地 SIRD + 三属性 + 升级修正 + 跨地区播散 + DNA 收入
+    function tick() {
+      if (state.status !== 'playing' || state.phase !== 'mortal') return;
+      state.day += 1;
+      var diff = currentDifficulty();
+      var attrs = state.attributes;
+      var mods = state.modifiers;
+      var totalNew = 0;
+
+      // 临时事件效果倒计时，到期后重算修正
+      if (state.timedEvents.length) {
+        var timedChanged = false;
+        for (var ti = state.timedEvents.length - 1; ti >= 0; ti--) {
+          state.timedEvents[ti].daysLeft -= 1;
+          if (state.timedEvents[ti].daysLeft <= 0) {
+            state.timedEvents.splice(ti, 1);
+            timedChanged = true;
+          }
+        }
+        if (timedChanged) {
+          recomputeModifiers();
+          mods = state.modifiers;
+        }
+      }
+
+      // 免疫逃逸：部分康复者抗体消退，重新变为易感者
+      if (mods.waning > 0) {
+        var wrate = Math.min(0.5, mods.waning);
+        for (var wi = 0; wi < state.regions.length; wi++) {
+          var wr = state.regions[wi];
+          if (wr.R > 0) {
+            var back = wr.R * wrate;
+            wr.R -= back;
+            wr.S += back;
+          }
+        }
+      }
+
+      for (var i = 0; i < state.regions.length; i++) {
+        var r = state.regions[i];
+        if (r.I <= 0) continue;
+
+        var rates = rateFor(r, attrs, mods);
+
+        // 新增感染：beta * S * I / N
+        var newInf = rates.beta * (r.I / r.pop) * r.S;
+        if (!isFinite(newInf) || newInf < 0) newInf = 0;
+        if (newInf > r.S) newInf = r.S;
+
+        // 移除：康复 + 死亡，不超过当前感染者
+        var removedTotal = (rates.gamma + rates.alpha) * r.I;
+        if (!isFinite(removedTotal) || removedTotal < 0) removedTotal = 0;
+        if (removedTotal > r.I) removedTotal = r.I;
+        var recover = removedTotal * (rates.gamma / (rates.gamma + rates.alpha));
+        var dead = removedTotal - recover;
+
+        r.S -= newInf;
+        r.I += newInf - removedTotal;
+        r.R += recover;
+        r.D += dead;
+
+        // 数值收尾，防止浮点误差累积出 -0 / 越界
+        if (r.S < 0) r.S = 0;
+        if (r.I < 0) r.I = 0;
+        if (newInf > 0) r.infectedEver = true;
+        totalNew += newInf;
+      }
+
+      // 跨地区基础播散：按陆/空/海运航线，从已感染地区向未感染地区输入少量病例
+      var routes = WorldData.ROUTES;
+      for (var k = 0; k < routes.length; k++) {
+        var route = routes[k];
+        var ra = regionById[route.a];
+        var rb = regionById[route.b];
+        if (!ra || !rb) continue;
+
+        var from = null, to = null;
+        if (ra.I > 0 && rb.I === 0 && rb.S > 0) { from = ra; to = rb; }
+        else if (rb.I > 0 && ra.I === 0 && ra.S > 0) { from = rb; to = ra; }
+        if (!from) continue;
+        if (routeClosedFor(route, to)) continue;
+
+        var trafficMult = 1;
+        if (route.type === 'land') trafficMult = Math.max(0, 1 + mods.landSpreadMult);
+        else if (route.type === 'air') trafficMult = Math.max(0, 1 + mods.airSpreadMult);
+        else if (route.type === 'sea') trafficMult = Math.max(0, 1 + mods.seaSpreadMult);
+        var sourceClosed = route.type === 'land' ? from.closedLand : route.type === 'air' ? from.closedAir : from.closedSea;
+        if (sourceClosed) trafficMult *= SOURCE_CLOSED_EXPORT;
+
+        var prevalence = from.I / from.pop;
+        var p = prevalence * (TRAFFIC[route.type] || 0) * trafficMult;
+        if (p <= 0 || !isFinite(p)) continue;
+        if (p > 0.6) p = 0.6;
+        if (rng.next() >= p) continue;
+
+        var cases = rng.int(SEED_MIN, SEED_MAX);
+        if (cases > to.S) cases = to.S;
+        if (cases <= 0) continue;
+        to.I += cases;
+        to.S -= cases;
+        to.infectedEver = true;
+        totalNew += cases;
+      }
+
+      if (totalNew > 0) {
+        state.totalInfectedEver += totalNew;
+        state.dna += totalNew * DNA_PER_CASE * Math.max(0, 1 + mods.dnaMult) * diff.dnaGain;
+      }
+
+      // ---- M3：全球警觉 / 地区防疫与口岸关闭 / 联合解药 ----
+      var sumI = 0, sumD = 0, infectedRegions = 0;
+      for (var a = 0; a < state.regions.length; a++) {
+        var reg = state.regions[a];
+        sumI += reg.I;
+        sumD += reg.D;
+        if (reg.I > 0) infectedRegions++;
+      }
+
+      // 警觉：向「当前疫情公开程度」对应的目标值平滑靠拢（严重性、死亡越显眼，爬升越快；难度放大/缩小）
+      var sev = Math.max(0, attrs.severity);
+      var leth = Math.max(0, attrs.lethality);
+      var targetAwareness = (sumI / WORLD_POP) * AWARENESS_TARGET_I * (0.45 + sev * 1.5)
+                          + (sumD / WORLD_POP) * AWARENESS_TARGET_D * (0.5 + leth);
+      targetAwareness = Math.min(100, targetAwareness * diff.awarenessMult);
+      state.awareness += (targetAwareness - state.awareness) * AWARENESS_APPROACH;
+      if (state.awareness < 0.01) state.awareness = 0;
+
+      // 地区防疫等级（1 关空运、2 加关海运、3 加关陆路），只升不降
+      // 警觉单独最高只能把未染疫地区推到 1 级（关闭空运），2/3 级需要本地疫情压力
+      for (var p = 0; p < state.regions.length; p++) {
+        var pr = state.regions[p];
+        var localPressure = ((pr.I + pr.D * 2) / pr.pop) * LOCAL_PRESSURE_MULT;
+        var pressure = state.awareness * AWARENESS_PROTECTION_WEIGHT + localPressure;
+        var th = thresholdsFor(pr);
+        var lvl = 0;
+        if (pressure >= th[0]) lvl = 1;
+        if (pressure >= th[1]) lvl = 2;
+        if (pressure >= th[2]) lvl = 3;
+        if (lvl > pr.protectionLevel) {
+          pr.protectionLevel = lvl;
+          if (lvl >= 1) pr.closedAir = true;
+          if (lvl >= 2) pr.closedSea = true;
+          if (lvl >= 3) pr.closedLand = true;
+        }
+      }
+
+      // 联合解药：警觉达到门槛且有活跃疫情时启动，进度受严重性、感染地区数、警觉与反制升级影响
+      if (!state.cureStarted && state.awareness >= CURE_START_AWARENESS && infectedRegions > 0) {
+        state.cureStarted = true;
+        state.cureStartDay = state.day;
+      }
+      if (state.cureStarted) {
+        var sevFactor = 0.4 + Math.min(2, sev) * 0.9;
+        var regionFactor = 0.35 + 0.65 * Math.min(1, infectedRegions / 15);
+        var awarenessFactor = 0.8 + Math.min(100, state.awareness) / 250;
+        var slowFactor = Math.max(0.2, 1 - mods.cureSlow);
+        state.cureDaily = CURE_BASE_RATE * sevFactor * regionFactor * awarenessFactor * slowFactor * diff.cureMult;
+        state.cureProgress += state.cureDaily;
+        if (state.cureProgress > 100) state.cureProgress = 100;
+      }
+
+      // ---- M4：随机事件（独立随机流 + 冷却 + 权重 + 条件筛选） ----
+      if (state.startRegion && state.day >= EVENT_START_DAY &&
+          state.day - state.lastEventDay >= EVENT_COOLDOWN && eventRng.next() < EVENT_CHANCE) {
+        var everCount0 = 0, uninfected0 = 0;
+        for (var u = 0; u < state.regions.length; u++) {
+          var ur = state.regions[u];
+          if (ur.infectedEver) everCount0++;
+          else if (ur.S > 0) uninfected0++;
+        }
+        var info = {
+          day: state.day, awareness: state.awareness,
+          cureStarted: state.cureStarted, cureProgress: state.cureProgress,
+          infectedRegions: infectedRegions, everCount: everCount0,
+          uninfected: uninfected0, sumI: sumI, sumD: sumD,
+          openFrontier: hasOpenFrontier()
+        };
+        var eligible = [], totalWeight = 0;
+        for (var ei = 0; ei < EventData.EVENTS.length; ei++) {
+          var ev = EventData.EVENTS[ei];
+          if (!ev || ev.id === state.lastEventId) continue;
+          if (state.day < (ev.minDay || 0)) continue;
+          if (ev.requires && !ev.requires(state, info)) continue;
+          eligible.push(ev);
+          totalWeight += ev.weight || 0;
+        }
+        if (eligible.length && totalWeight > 0) {
+          var roll = eventRng.next() * totalWeight;
+          var chosen = eligible[eligible.length - 1];
+          for (var e2 = 0; e2 < eligible.length; e2++) {
+            roll -= eligible[e2].weight || 0;
+            if (roll < 0) { chosen = eligible[e2]; break; }
+          }
+          applyEvent(chosen, info);
+        }
+      }
+
+      // 事件后重算全局状态，供新闻与结局判定使用
+      var endI = 0, endD = 0, everCount = 0;
+      var firstClosed = null, firstLandClosed = null;
+      for (var e3 = 0; e3 < state.regions.length; e3++) {
+        var er = state.regions[e3];
+        endI += er.I;
+        endD += er.D;
+        if (er.infectedEver) everCount++;
+        if (!firstClosed && er.protectionLevel >= 1) firstClosed = er;
+        if (!firstLandClosed && er.closedLand) firstLandClosed = er;
+      }
+
+      // ---- M4：新闻播报（里程碑类新闻只播报一次） ----
+      if (everCount >= 2) announceOnce('firstSpread', '疫气沿航线传出零号疫区，第二个地区出现病例。');
+      if (endD >= 1) announceOnce('firstDeath', '首例病亡出现，世人始知此疫凶险。');
+      if (state.totalInfectedEver >= 1e4) announceOnce('inf10k', '累计感染破万，各地医馆人满为患。');
+      if (state.totalInfectedEver >= 1e6) announceOnce('inf1m', '累计感染破百万，瘟疫已非一城一郡之事。');
+      if (state.totalInfectedEver >= 1e7) announceOnce('inf10m', '累计感染破千万，天下震动。');
+      if (state.totalInfectedEver >= 1e8) announceOnce('inf100m', '累计感染过亿，诸域尽染疫气。');
+      if (firstClosed) announceOnce('firstClosure', '首例封关：' + firstClosed.name + ' 关闭空运口岸。');
+      if (firstLandClosed) announceOnce('firstLandClose', '边境尽封：' + firstLandClosed.name + ' 关闭陆路关口。');
+      if (state.cureStarted) announceOnce('cureStart', '联合解药研究正式启动。');
+      if (state.cureProgress >= 25) announceOnce('cure25', '联合解药研究完成四分之一。');
+      if (state.cureProgress >= 50) announceOnce('cure50', '联合解药研究过半，瘟疫开始退却。');
+      if (state.cureProgress >= 75) announceOnce('cure75', '联合解药已见全功，只待最后验方。');
+      if (everCount === state.regions.length) announceOnce('allInfected', '疫病已遍及天下诸域，无一地幸免。');
+
+      // ---- M4 / §5.8B：结局与三界推进判定（解药 / 全球肃清 / 彻底统治 / 传播断绝 / 超时） ----
+      var allInfected = everCount === state.regions.length;
+      if (state.cureProgress >= 100) {
+        state.cureProgress = 100;
+        finish('lost', 'cure');
+      } else if (allInfected && endD / WORLD_POP >= WIN_DEATH_RATIO) {
+        finish('won', 'purge');
+      } else if (allInfected) {
+        enterChoice();
+      } else if (state.totalInfectedEver > 0 && endI < EXTINCT_THRESHOLD) {
+        finish('lost', 'collapse');
+      } else if (state.day >= MAX_DAYS) {
+        finish('lost', 'timeout');
+      }
+    }
+
+    function syncRngState() {
+      state.rngState = rng.getState();
+      state.eventRngState = eventRng.getState();
+    }
+
+    function exportSave() {
+      syncRngState();
+      return { v: SAVE_VERSION, savedAt: new Date().toISOString(), state: JSON.parse(JSON.stringify(state)) };
+    }
+
+    function toJSON() {
+      syncRngState();
+      return JSON.stringify(state);
+    }
+
+    function loadState(input) {
+      var next = buildStateFromSave(parseSaveInput(input));
+      for (var key in state) {
+        if (Object.prototype.hasOwnProperty.call(state, key)) delete state[key];
+      }
+      for (var k2 in next) {
+        if (Object.prototype.hasOwnProperty.call(next, k2)) state[k2] = next[k2];
+      }
+      regionById = {};
+      for (var i = 0; i < state.regions.length; i++) regionById[state.regions[i].id] = state.regions[i];
+      rng.setState(state.rngState);
+      eventRng.setState(state.eventRngState);
+      recomputeModifiers();
+      return state;
+    }
+
+    function setPathogenName(name) {
+      var text = typeof name === 'string' ? name.trim().slice(0, PATHOGEN_NAME_MAX) : '';
+      state.pathogenName = text;
+      return state.pathogenName;
+    }
+
+    return {
+      state: state,
+      rng: rng,
+      getRegion: getRegion,
+      start: start,
+      tick: tick,
+      chooseRealm: chooseRealm,
+      toJSON: toJSON,
+      exportSave: exportSave,
+      loadState: loadState,
+      setPathogenName: setPathogenName,
+      getUpgradeLevel: getUpgradeLevel,
+      canBuyUpgrade: canBuyUpgrade,
+      buyUpgrade: buyUpgrade,
+      setDifficulty: setDifficulty,
+      getDifficulty: function () { return currentDifficulty(); },
+      getModifiers: function () { return state.modifiers; },
+      ratesAt: function (region) { return rateFor(region, state.attributes, state.modifiers); },
+      thresholdsFor: thresholdsFor
+    };
+  }
+
+  return {
+    createRng: createRng,
+    createGame: createGame,
+    loadGame: function (input) {
+      var game = createGame({ seed: 1 });
+      game.loadState(input);
+      return game;
+    },
+    rateFor: rateFor,
+    thresholdsFor: thresholdsFor,
+    ENDINGS: ENDINGS,
+    DIFFICULTIES: DIFFICULTIES,
+    PHASES: PHASES,
+    SAVE_VERSION: SAVE_VERSION,
+    constants: {
+      BASE_BETA: BASE_BETA,
+      BASE_RECOVERY: BASE_RECOVERY,
+      BASE_DEATH: BASE_DEATH,
+      DNA_PER_CASE: DNA_PER_CASE,
+      START_DNA: START_DNA,
+      START_INFECTED: START_INFECTED,
+      BASE_ATTRIBUTES: BASE_ATTRIBUTES,
+      CLIMATE_TRANSMISSION: CLIMATE_TRANSMISSION,
+      TRAFFIC: TRAFFIC,
+      PROTECTION_BETA_REDUCTION: PROTECTION_BETA_REDUCTION,
+      AWARENESS_PROTECTION_WEIGHT: AWARENESS_PROTECTION_WEIGHT,
+      SOURCE_CLOSED_EXPORT: SOURCE_CLOSED_EXPORT,
+      CURE_START_AWARENESS: CURE_START_AWARENESS,
+      CURE_BASE_RATE: CURE_BASE_RATE,
+      MAX_DAYS: MAX_DAYS,
+      WIN_DEATH_RATIO: WIN_DEATH_RATIO,
+      EVENT_START_DAY: EVENT_START_DAY,
+      EVENT_CHANCE: EVENT_CHANCE,
+      EVENT_COOLDOWN: EVENT_COOLDOWN,
+      EXTINCT_THRESHOLD: EXTINCT_THRESHOLD,
+      SAVE_VERSION: SAVE_VERSION,
+      PATHOGEN_NAME_MAX: PATHOGEN_NAME_MAX
+    }
+  };
+});

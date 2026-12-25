@@ -1,0 +1,173 @@
+{
+  "name": "scheme-c-qinglv-kuangse-final",
+  "display_name": "青绿矿色",
+  "desc": "石青石绿的舆图旧彩——六方大陆组天然按矿彩分区，信息最富、色相区隔最强。适合把「疆域图」本身做成主角的图鉴式玩法呈现。",
+  "style_keywords": [
+    "青绿山水",
+    "矿物颜料",
+    "绢本设色",
+    "疆域舆图"
+  ],
+  "usage_ratio": "55 绢底 / 30 青绿 / 15 赭点",
+  "color": {
+    "primary": {
+      "100": "#D7E3E8",
+      "300": "#7FA3AF",
+      "500": "#33697B",
+      "700": "#1F4552",
+      "900": "#122C36"
+    },
+    "secondary": {
+      "100": "#E2EBE0",
+      "300": "#96B691",
+      "500": "#5F8A5C",
+      "700": "#425F40",
+      "900": "#263824"
+    },
+    "surface": {
+      "page": "#F2EDE0",
+      "panel": "#EAE3D2",
+      "panel_raised": "#F7F3E8",
+      "overlay": "rgba(18,44,54,0.45)"
+    },
+    "text": {
+      "heading": "#22333A",
+      "body": "#3F4E54",
+      "muted": "#8B988F",
+      "inverted": "#F2EDE0"
+    },
+    "semantic": {
+      "infection": {
+        "base": "#A84B36",
+        "soft": "#E4AC9D",
+        "meaning": "疫毒/感染区"
+      },
+      "death": {
+        "base": "#6E2B20",
+        "soft": "#A15C4C",
+        "meaning": "死亡/沉墨"
+      },
+      "cure": {
+        "base": "#2F6E80",
+        "soft": "#B4D4DD",
+        "meaning": "解药/丹鼎司进度"
+      },
+      "awareness": {
+        "base": "#8F6A1C",
+        "soft": "#E6CF96",
+        "meaning": "天下警觉"
+      },
+      "resource": {
+        "base": "#7E6224",
+        "soft": "#DFCFA0",
+        "meaning": "疫元(DNA)"
+      },
+      "blocked": {
+        "base": "#425F40",
+        "soft": "#E2EBE0",
+        "meaning": "封关/山门"
+      }
+    },
+    "branch": {
+      "spread": "#4E93A6",
+      "symptom": "#BC5B45",
+      "ability": "#6B5B95"
+    }
+  },
+  "typography": {
+    "display_stack": "\"Ma Shan Zheng\",\"LXGW WenKai\",\"FangSong\",\"STFangsong\",serif",
+    "heading_stack": "\"LXGW WenKai\",\"FangSong\",\"STFangsong\",serif",
+    "body_stack": "\"Noto Sans SC\",\"Source Han Sans SC\",\"HarmonyOS Sans SC\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif",
+    "data_stack": "\"LXGW WenKai\",\"Noto Serif SC\",\"SimSun\",serif",
+    "scale": {
+      "display": "32px",
+      "h1": "24px",
+      "h2": "18px",
+      "body": "14px",
+      "caption": "12px",
+      "data": "16px"
+    },
+    "weights": {
+      "heading": "700",
+      "body": "400",
+      "data": "600"
+    },
+    "line_height": {
+      "body": "1.7",
+      "data": "1.4"
+    }
+  },
+  "spacing": {
+    "xs": "4px",
+    "sm": "8px",
+    "md": "16px",
+    "lg": "24px",
+    "xl": "32px"
+  },
+  "radius": {
+    "sm": "3px",
+    "md": "6px",
+    "lg": "10px",
+    "seal": "50%"
+  },
+  "shadow": "0 3px 10px rgba(18,44,54,0.14)",
+  "map_language": {
+    "node": "矿彩圆印：石青#33697B 外环+石绿#5F8A5C 内芯双色叠印，边缘晕染 2px；人口大=环加粗",
+    "diffusion": "赭石晕染(暖褐→透明的柔边水渍形)；感染率驱动晕圈半径",
+    "land_route": "赭线实笔(#9A7B33, 1.5px)",
+    "sea_route": "青碧双细线(航道感, 间隔2px)",
+    "air_route": "白点青线(dash [1,4] 叠 0.5px 青底)",
+    "closure": "山门符=对勾形双线闸口(石绿)；海运=断锚点；空运=叉羽点",
+    "immunity": "浅青绿洗染 overlay 0.18",
+    "awareness_band": "陆组轮廓金泥描边随警觉加粗(0.5→2px)"
+  },
+  "component": {
+    "material": "绢本底(极细网格纹理 2% 透明度)，面板描边用 1.5px 花青+外缘 1px 米色垫边",
+    "radius": {
+      "sm": "3px",
+      "md": "6px",
+      "lg": "10px",
+      "seal": "50%"
+    },
+    "shadow": "0 3px 10px rgba(18,44,54,0.14)",
+    "panel": "背景 #EAE3D2，标题仿宋+花青色，角落压一枚小矿彩圆印作页脚",
+    "button_primary": "#33697B 底 #F4F1E6 字；hover #3E7A8E；active 深 #1F4552；disabled 灰绿 #A9B3A8 字 #F2EDE0",
+    "button_ghost": "透明底 1.5px #4E93A6 描边 #22333A 字；hover 淡青洗 #D7E3E8",
+    "upgrade_card": "设色册页卡：三系按 branch 色做卡头横幅(22px高白字)；已购=卡角矿彩圆印",
+    "news_ticker": "绢带条幅：底 #DFCFA0 淡赭，字 #3F4E56，急讯前缀赭点",
+    "dna_counter": "赭金数字 #9A7B33，标签「疫元」花青小字",
+    "modal": "册页翻开式，确认石青、取消绢白描边"
+  },
+  "mobile_390": "地图上 50vh，节点环加粗至 2px 保小屏可辨；下 50vh 手风琴面板；三系卡头色在移动端的对比度复核过",
+  "platform_notes": {
+    "douyin_minigame": "不可用 webfont；标题字体栈在部分安卓机回退为系统宋/黑，墨韵风味减但版式不塌。Canvas 内文字一律 measureText 后回退渲染；避免 filter:blur 低端机性能塌方，晕染用预烘焙径向渐变。",
+    "browser_single_file": "全部效果可用 CSS 渐变 + Canvas 2D 达成，零位图零 CDN，符合单文件 index.html 约束。"
+  },
+  "contrast_on_page_bg": {
+    "infection": 4.82,
+    "death": 8.85,
+    "cure": 4.9,
+    "awareness": 4.23,
+    "resource": 4.91,
+    "blocked": 6.11,
+    "text_heading": 11.21,
+    "btn_primary": 5.39,
+    "panel_text_on_panel": 6.76
+  },
+  "generated_at": "2026-12-24T09:41:30.839Z",
+  "source": "product-design:board (Qoder), mood images via host ImageGen pending if-Studio re-auth",
+  "status": "selected",
+  "selected_at": "2026-12-24T09:41:30.938Z",
+  "font_licenses": {
+    "Ma Shan Zheng 马善政毛笔楷书": "SIL Open Font License 1.1 — Google Fonts；游戏 Logo/大标题",
+    "LXGW WenKai 霞鹜文楷": "SIL Open Font License 1.1 — github.com/lxgw/LxgwWenKai；标题/数据字",
+    "Noto Sans SC / Source Han Sans 思源黑体": "SIL Open Font License 1.1；正文",
+    "Noto Serif SC / Source Han Serif 思源宋体": "SIL Open Font License 1.1；回退",
+    "HarmonyOS Sans / PingFang SC / Microsoft YaHei / SimSun": "系统字体引用（用户本机渲染合法），禁止打包分发",
+    "rules": [
+      "OFL 字体可嵌入、可子集化、可随游戏分发，条件：随包保留字体 LICENSE 文件，且子集版本不得在保留名称(RFN)限制下改名分发（Ma Shan Zheng、LXGW WenKai、Noto 均无 RFN 限制，可安全子集化）",
+      "全量 CJK 字体 5-15MB，不可整包内嵌单文件游戏；用 fonttools pyftsubset 或 font-spider 按游戏实际用字（约 600-900 字）子集化，文楷子集约 300-600KB",
+      "浏览器端 @font-face 引本地子集 woff2；抖音/微信小游戏用 my.loadFontFace / wx.loadFontFace 加载本地包内字体文件，失败回退系统字体栈"
+    ]
+  }
+}
