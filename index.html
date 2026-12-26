@@ -35,23 +35,25 @@
       </div>
     </header>
 
-    <section class="statsbar" aria-label="全局数据">
-      <div class="stat dna"><span class="k">DNA</span><span class="v" id="statDna">0</span></div>
-      <div class="stat inf"><span class="k">感染</span><span class="v" id="statInfected">0</span></div>
-      <div class="stat dead"><span class="k">死亡</span><span class="v" id="statDead">0</span></div>
-      <div class="stat cure"><span class="k">解药</span><span class="v" id="statCure">0%</span></div>
-    </section>
+    <div class="hud">
+      <section class="statsbar" aria-label="全局数据">
+        <div class="stat dna"><span class="k">DNA</span><span class="v" id="statDna">0</span></div>
+        <div class="stat inf"><span class="k">感染</span><span class="v" id="statInfected">0</span></div>
+        <div class="stat dead"><span class="k">死亡</span><span class="v" id="statDead">0</span></div>
+        <div class="stat cure"><span class="k">解药</span><span class="v" id="statCure">0%</span></div>
+      </section>
 
-    <section class="tracker" aria-label="全球态势">
-      <div class="track">
-        <div class="track-head"><span>全球警觉</span><b id="alertVal">0</b></div>
-        <div class="bar"><div class="bar-fill alert-fill" id="alertBar"></div><i class="bar-mark" id="alertMark" title="解药研究启动门槛"></i></div>
-      </div>
-      <div class="track">
-        <div class="track-head"><span>联合解药</span><b id="cureVal">未启动</b></div>
-        <div class="bar"><div class="bar-fill cure-fill" id="cureBar"></div></div>
-      </div>
-    </section>
+      <section class="tracker" aria-label="全球态势">
+        <div class="track">
+          <div class="track-head"><span>全球警觉</span><b id="alertVal">0</b></div>
+          <div class="bar"><div class="bar-fill alert-fill" id="alertBar"></div><i class="bar-mark" id="alertMark" title="解药研究启动门槛"></i></div>
+        </div>
+        <div class="track">
+          <div class="track-head"><span>联合解药</span><b id="cureVal">未启动</b></div>
+          <div class="bar"><div class="bar-fill cure-fill" id="cureBar"></div></div>
+        </div>
+      </section>
+    </div>
 
     <section class="news" aria-live="polite" aria-label="天下快报">
       <span class="news-badge" id="newsBadge">快报</span>
