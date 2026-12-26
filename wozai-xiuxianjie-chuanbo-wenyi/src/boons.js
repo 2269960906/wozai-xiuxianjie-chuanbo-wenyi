@@ -27,12 +27,12 @@
   };
 
   var CATEGORIES = {
-    dna:        { id: 'dna',        name: '资源 · DNA', color: '#B98F44', art: 'orb' },
-    spread:     { id: 'spread',     name: '传播',       color: '#4E93A6', art: 'wind' },
-    symptom:    { id: 'symptom',    name: '症状',       color: '#BC5B45', art: 'flame' },
-    ability:    { id: 'ability',    name: '能力',       color: '#6B5B95', art: 'seal' },
-    cultivator: { id: 'cultivator', name: '修士干涉',   color: '#5F8A5C', art: 'talisman' },
-    rule:       { id: 'rule',       name: '全局规则',   color: '#33697B', art: 'scroll' }
+    dna:        { id: 'dna',        name: '资源 · DNA', color: '#7D6020', art: 'orb' },
+    spread:     { id: 'spread',     name: '传播',       color: '#5E7F5A', art: 'wind' },
+    symptom:    { id: 'symptom',    name: '症状',       color: '#C43628', art: 'flame' },
+    ability:    { id: 'ability',    name: '能力',       color: '#2E9BE6', art: 'seal' },
+    cultivator: { id: 'cultivator', name: '修士干涉',   color: '#1F6FA8', art: 'talisman' },
+    rule:       { id: 'rule',       name: '全局规则',   color: '#4C463C', art: 'scroll' }
   };
 
   // 规则常量（初版可调）

@@ -1,0 +1,191 @@
+{
+  "name": "scheme-d-shuimo-xieyi",
+  "display_name": "水墨写意（全局画风切换定稿）",
+  "desc": "学技法不搬素材：粗细顿挫的毛笔勾边把场景拉平成木刻版画，宣纸纤维底纹加大片留白，朱砂与天青是唯二重色——朱砂写疫，天青写反制。原方案 A 宣纸淡墨的血脉，叠加写意技法增强。",
+  "style_keywords": [
+    "水墨写意",
+    "毛笔勾边",
+    "浮世绘平涂（仅技法）",
+    "宣纸留白",
+    "朱砂天青唯二重色"
+  ],
+  "usage_ratio": "55 宣纸 / 25 松烟墨 / 12 天青 / 8 朱砂",
+  "decision": "2026-12-25 用户拍板：全局画风由方案 C 青绿矿色切换为本方案；本轮只重出概念图 + 改规范，代码换肤待后续实装。规范文档 docs/全局水墨写意画风规范.md。",
+  "color": {
+    "ink": {
+      "100": "#D8D5CC",
+      "300": "#8C8678",
+      "500": "#4C463C",
+      "700": "#2E2A23",
+      "900": "#1C1915"
+    },
+    "vermilion": {
+      "100": "#F7E3DE",
+      "300": "#E2988A",
+      "500": "#C43628",
+      "700": "#8E241A",
+      "900": "#571309"
+    },
+    "azure": {
+      "100": "#DCEEFB",
+      "300": "#8FC6EE",
+      "500": "#2E9BE6",
+      "700": "#1F6FA8",
+      "900": "#134A73"
+    },
+    "primary": {
+      "100": "#D8D5CC",
+      "300": "#8C8678",
+      "500": "#4C463C",
+      "700": "#2E2A23",
+      "900": "#1C1915"
+    },
+    "secondary": {
+      "100": "#F7E3DE",
+      "300": "#E2988A",
+      "500": "#C43628",
+      "700": "#8E241A",
+      "900": "#571309"
+    },
+    "surface": {
+      "page": "#E5DCC7",
+      "panel": "#EFE7D4",
+      "panel_raised": "#F5EFE0",
+      "overlay": "rgba(28,25,21,0.45)"
+    },
+    "text": {
+      "heading": "#1C1915",
+      "body": "#3A352C",
+      "muted": "#8C8678",
+      "inverted": "#F5EFE0"
+    },
+    "semantic": {
+      "infection": {
+        "base": "#C43628",
+        "soft": "#E2988A",
+        "meaning": "疫毒/感染区（朱砂=疫，第一重色）"
+      },
+      "death": {
+        "base": "#7A2015",
+        "soft": "#8E241A",
+        "meaning": "死亡/墨化朱印"
+      },
+      "cure": {
+        "base": "#1F6FA8",
+        "soft": "#8FC6EE",
+        "meaning": "解药/镇疫（天青=反制，第二重色）"
+      },
+      "awareness": {
+        "base": "#7E6418",
+        "soft": "#E3D5A8",
+        "meaning": "天下警觉（赭墨，仅作飘带与警示条）"
+      },
+      "resource": {
+        "base": "#7D6020",
+        "soft": "#E8DBB8",
+        "meaning": "疫元/灵气（赭金，低于重色优先级）"
+      },
+      "blocked": {
+        "base": "#4C463C",
+        "soft": "#D8D5CC",
+        "meaning": "封关/闭关（枯墨）"
+      }
+    },
+    "branch": {
+      "spread": "#5E7F5A",
+      "symptom": "#C43628",
+      "ability": "#2E9BE6"
+    }
+  },
+  "technique": {
+    "outline": "一切结构性轮廓用松烟墨毛笔线，粗细顿挫（起笔重、收笔飞白），同一元素线宽 2–4px 级差；勾边后内部平涂，不做立体渲染",
+    "flat_color": "色块为木刻版画式平涂，边缘允许 1px 洇墨；渐变只用于墨晕/水气，不用于物体体积",
+    "paper": "全局底为宣纸米 #E5DCC7，叠两层极淡纤维噪（CSS repeating-linear-gradient 或预烘焙位图 ≤30KB）；大留白优先于满铺",
+    "accent_rule": "朱砂与天青是唯二重色，合计占比 ≤20%；赭金/赭墨只做点缀与文字级信息，禁做面状强调",
+    "dry_brush": "飞白用于：重度感染区边缘、封关划押、航线收笔、地府山体质感",
+    "forbidden": "不用日式纹样（鸟居/青海波原样）、不搬任何现有游戏素材与角色；水墨技法≠和风题材，题材仍为古代修仙"
+  },
+  "typography": {
+    "display_stack": "\"Ma Shan Zheng\",\"KaiTi\",\"STKaiti\",serif",
+    "heading_stack": "\"LXGW WenKai\",\"KaiTi\",\"STKaiti\",\"DFKai-SB\",serif",
+    "body_stack": "\"Noto Sans SC\",\"Source Han Sans SC\",\"PingFang SC\",\"Microsoft YaHei\",sans-serif",
+    "data_stack": "\"LXGW WenKai\",\"SimSun\",serif",
+    "scale": {
+      "display": "32px",
+      "h1": "24px",
+      "h2": "18px",
+      "body": "14px",
+      "caption": "12px",
+      "data": "16px"
+    },
+    "weights": {
+      "heading": "700",
+      "body": "400",
+      "data": "600"
+    },
+    "line_height": {
+      "body": "1.7",
+      "data": "1.4"
+    }
+  },
+  "spacing": {
+    "xs": "4px",
+    "sm": "8px",
+    "md": "16px",
+    "lg": "24px",
+    "xl": "32px"
+  },
+  "radius": {
+    "sm": "2px",
+    "md": "4px",
+    "lg": "8px",
+    "seal": "0"
+  },
+  "shadow": "0 2px 10px rgba(28,25,21,0.16)（淡墨晕，禁硬投影与彩色阴影）",
+  "map_language": {
+    "node": "墨圈勾边+平涂圆点，半径随人口开方缩放；零号地区朱砂双环印+呼吸动画；天庭节点=方印意象，地府节点=圆墉意象",
+    "diffusion": "感染率→朱砂墨晕径向扩散，opacity 0.18→0.5；重度区边缘干笔飞白噪点",
+    "land_route": "顿挫毛笔实线（松烟墨，lineCap round，微走线不笔直）",
+    "sea_route": "天青水纹线（长虚线+波峰点）",
+    "air_route": "天青飞白点划线（风纹喻鹤路）",
+    "closure": "口岸盖 12px 朱砂方印（旋转±6°随机）+对角划押线；解封=印章淡出",
+    "immunity": "天青淡洗染（overlay 0.12）+留白边缘",
+    "awareness_band": "大陆组外缘赭墨飘带，警觉升档逐段加深"
+  },
+  "component": {
+    "material": "宣纸底面板 + 1.5px 墨线勾边（手绘感微抖）；标题左侧朱砂短竖线引首",
+    "radius": {
+      "sm": "2px",
+      "md": "4px",
+      "lg": "8px",
+      "seal": "0"
+    },
+    "shadow": "0 2px 10px rgba(28,25,21,0.16)",
+    "panel": "背景 #EFE7D4，边 1px #CFC6B0，标题楷体+朱砂引首线",
+    "button_primary": "#C43628 底 #F5EFE0 字；hover 深一档 #8E241A；active 内凹 1px；disabled 去饱和 #CFC6B0 字 #8C8678",
+    "button_ghost": "透明底 1px #4C463C 描边 #2E2A23 字；hover 淡墨洗 #D8D5CC",
+    "upgrade_card": "三系顶边 branch 色条 3px；已购=左上角小朱印；卡片边为毛笔勾边",
+    "news_ticker": "纸卷条幅：底 #F5EFE0 两端墨线绳结，字 #3A352C，急讯转朱砂",
+    "dna_counter": "赭金 #7D6020 数字+楷体小篆感标签",
+    "modal": "宣纸卡居中+四周压暗 overlay，确认朱砂、取消墨线描边"
+  },
+  "realm_palette_ref": "天庭 heaven-* / 地府 nether-* 水墨版令牌见 docs/天庭与地府美术UI设计规范.md §2（v2）",
+  "mobile_390": "地图上 52vh，下 48vh 抽屉三 tab；升级卡片双列；热区≥44px；留白压缩优先保可读",
+  "platform_notes": {
+    "browser_single_file": "全部效果 CSS 渐变 + Canvas 2D 达成，宣纸噪点用预烘焙小图或 repeating-gradient，零 CDN。",
+    "douyin_minigame": "不可用 webfont；晕染用预烘焙径向渐变，避免 filter:blur。"
+  },
+  "contrast_on_page_bg": {
+    "infection": 3.94,
+    "death": 7.53,
+    "cure": 3.95,
+    "awareness": 4.14,
+    "resource": 4.32,
+    "blocked": 6.84,
+    "text_heading": 12.84,
+    "btn_primary": 4.69,
+    "panel_text_on_panel": 9.88
+  },
+  "generated_at": "2026-12-25T16:30:00.000Z",
+  "source": "用户拍板全局画风切换（参考风格卡 GAME ART ARCHIVE 06/10 水墨写意，仅学技法）；美术线产出，概念图 design/realm-concepts/ink-*.png"
+}
