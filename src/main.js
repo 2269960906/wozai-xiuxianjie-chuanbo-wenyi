@@ -152,10 +152,22 @@
       note: '地府战局将于后续开放 · 人界战果已封存'
     }
   };
+  var REALM_FOCUS = { heaven: 'heaven', underworld: 'underworld', mortal_end: 'mortal' };
+  var realmConfirmTimer = null;
+
+  function disarmRealmConfirm() {
+    if (realmConfirmTimer) { clearTimeout(realmConfirmTimer); realmConfirmTimer = null; }
+    delete realmLayer.dataset.confirm;
+    if (!realmChoices) return;
+    var armed = realmChoices.querySelectorAll('.realm-option.arming');
+    for (var k = 0; k < armed.length; k++) armed[k].classList.remove('arming');
+  }
 
   function setRealmFocus(realm) {
     if (state.phase !== 'choice') return;
-    realmLayer.dataset.focus = REALM_META[realm] ? realm : 'none';
+    var focus = REALM_FOCUS[realm] || 'none';
+    realmLayer.dataset.focus = focus;
+    if (focus === 'heaven' || focus === 'underworld') disarmRealmConfirm();
   }
 
   function syncRealmLayer() {
@@ -164,12 +176,14 @@
       realmLayer.hidden = true;
       delete realmLayer.dataset.focus;
       delete realmLayer.dataset.chosen;
+      disarmRealmConfirm();
       return;
     }
     realmLayer.hidden = false;
     if (phase === 'choice') {
       delete realmLayer.dataset.chosen;
       realmLayer.dataset.focus = 'none';
+      disarmRealmConfirm();
       realmHead.hidden = false;
       realmChoices.hidden = false;
       realmChosen.hidden = true;
@@ -191,12 +205,31 @@
 
   function pickRealm(realm) {
     if (state.phase !== 'choice') return;
+    disarmRealmConfirm();
     if (!game.chooseRealm(realm)) return;
     setSpeed(0);
     writeAutosave();
     updateNews();
     renderInfoPanel();
     syncRealmLayer();
+    if (state.status !== 'playing') {
+      clearAutosave();
+      showEnding();
+    }
+  }
+
+  function activateRealmOption(btn, realm) {
+    if (state.phase !== 'choice') return;
+    if (realm === 'mortal_end') {
+      if (realmLayer.dataset.confirm === realm) { pickRealm(realm); return; }
+      disarmRealmConfirm();
+      realmLayer.dataset.confirm = realm;
+      btn.classList.add('arming');
+      setRealmFocus(realm);
+      realmConfirmTimer = setTimeout(disarmRealmConfirm, 3600);
+      return;
+    }
+    pickRealm(realm);
   }
 
   (function bindRealmLayer() {
@@ -206,13 +239,13 @@
         var realm = btn.getAttribute('data-realm');
         btn.addEventListener('pointerenter', function () { setRealmFocus(realm); });
         btn.addEventListener('pointerleave', function () {
-          if (realmLayer.dataset.focus === realm) setRealmFocus('none');
+          if (realmLayer.dataset.focus === REALM_FOCUS[realm]) setRealmFocus('none');
         });
         btn.addEventListener('focus', function () { setRealmFocus(realm); });
         btn.addEventListener('blur', function () {
-          if (realmLayer.dataset.focus === realm) setRealmFocus('none');
+          if (realmLayer.dataset.focus === REALM_FOCUS[realm]) setRealmFocus('none');
         });
-        btn.addEventListener('click', function () { pickRealm(realm); });
+        btn.addEventListener('click', function () { activateRealmOption(btn, realm); });
       })(opts[i]);
     }
     realmRestartBtn.addEventListener('click', function () { startNewGame(); });
@@ -220,7 +253,7 @@
   })();
 
   var CLIMATE_LABEL = { cold: '寒冷', hot: '炎热', arid: '干旱', humid: '潮湿', temperate: '温带' };
-  var BRANCH_COLORS = { spread: '#4E93A6', symptom: '#BC5B45', ability: '#6B5B95' };
+  var BRANCH_COLORS = { spread: '#5E7F5A', symptom: '#C43628', ability: '#2E9BE6' };
   alertMark.style.left = window.Engine.constants.CURE_START_AWARENESS + '%';
 
   var selectedId = null;
@@ -578,7 +611,8 @@
     endingTitle.textContent = meta.title;
     endingText.textContent = meta.text;
     if (endingArt) {
-      endingArt.src = 'assets/ending-' + state.ending + '.jpg';
+      var endingArtFile = state.ending === 'mortal_end' ? 'ending-purge.jpg' : ('ending-' + state.ending + '.jpg');
+      endingArt.src = 'assets/' + endingArtFile;
       endingArt.alt = meta.title + ' 插画';
     }
     var infectedRegions = 0, dead = 0, worldPop = 0;
@@ -954,17 +988,17 @@
     lotus: '<path d="M32 50C20 44 14 32 20 20c8 4 12 12 12 20 0-8 4-16 12-20 6 12 0 24-12 30Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M32 50c-6-10-6-20 0-28 6 8 6 18 0 28ZM14 46c8 2 14 4 18 6 4-2 10-4 18-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     eye: '<path d="M8 32c8-12 16-16 24-16s16 4 24 16c-8 12-16 16-24 16s-16-4-24-16Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><circle cx="32" cy="32" r="8" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="32" cy="32" r="3.2" fill="currentColor"/><path d="M32 8v4M32 52v4M12 14l3 3M49 47l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
   };
-  var BOON_RARITY_COLOR = { fan: '#8A7A4E', ling: '#33697B', xian: '#B98F44' };
+  var BOON_RARITY_COLOR = { fan: '#8C8678', ling: '#1F6FA8', xian: '#B08D3C' };
   var boonView = { source: 'offer', stashIndex: -1, prevSpeed: 0 };
 
   function boonArtSvg(key, color) {
     var body = BOON_ART[key] || BOON_ART.scroll;
-    return '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" style="color:' + (color || '#33697B') + '">' +
+    return '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" style="color:' + (color || '#4C463C') + '">' +
       '<circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="1.4"/>' +
       '<circle cx="32" cy="32" r="24" fill="currentColor" fill-opacity=".07"/>' + body + '</svg>';
   }
   function rarityMeta(id) { return BOON.RARITIES[id] || { name: id, tier: 1, weight: 10 }; }
-  function categoryMeta(id) { return BOON.CATEGORIES[id] || { name: id, color: '#33697B', art: 'scroll' }; }
+  function categoryMeta(id) { return BOON.CATEGORIES[id] || { name: id, color: '#4C463C', art: 'scroll' }; }
   function activePhase() {
     return (state.phase === 'heaven' || state.phase === 'underworld') ? state.phase : 'mortal';
   }
@@ -1021,7 +1055,7 @@
       if (dParts.length) tagParts.push('位面折减：' + dParts.join(' · '));
     }
     var canReroll = opt.rerollsLeft > 0;
-    return '<article class="boon-card rar-' + def.rarity + '" data-slot="' + index + '" style="--accent:' + cat.color + ';--rarity:' + (BOON_RARITY_COLOR[def.rarity] || '#33697B') + '">' +
+    return '<article class="boon-card rar-' + def.rarity + '" data-slot="' + index + '" style="--accent:' + cat.color + ';--rarity:' + (BOON_RARITY_COLOR[def.rarity] || '#4C463C') + '">' +
       '<div class="boon-card-top">' +
         '<span class="boon-rarity">' + rar.name + '</span>' +
         '<span class="boon-cat">' + cat.name + '</span>' +
@@ -1458,7 +1492,7 @@
       var lv = META.getLevel(metaRecord, item.id);
       var maxLv = item.prices.length;
       var check = META.canBuy(metaRecord, item.id);
-      var color = BOON_RARITY_COLOR[item.rarity] || '#33697B';
+      var color = BOON_RARITY_COLOR[item.rarity] || '#4C463C';
       var effectNow = lv > 0 ? metaEffectText(item, lv) : '';
       var effectNext = check.ok ? metaEffectText(item, lv + 1) : '';
       var btnLabel, btnDisabled = false;
@@ -1494,7 +1528,7 @@
       if (lv <= 0) continue;
       ownedCount++;
       var on = META.isEquipped(metaRecord, item.id);
-      var color = BOON_RARITY_COLOR[item.rarity] || '#33697B';
+      var color = BOON_RARITY_COLOR[item.rarity] || '#4C463C';
       html += '<div class="meta-card vault-card' + (on ? ' equipped' : ' off') + '" style="--accent:' + color + '">' +
         '<span class="meta-art">' + boonArtSvg(item.art || 'scroll', color) + '</span>' +
         '<div class="meta-info">' +
@@ -1724,7 +1758,7 @@
 
   function renderUpgradeList(justBought) {
     if (justBought) justBoughtId = justBought;
-    upgradeList.style.setProperty('--branch-color', BRANCH_COLORS[activeBranch] || '#4E93A6');
+    upgradeList.style.setProperty('--branch-color', BRANCH_COLORS[activeBranch] || '#5E7F5A');
     upgradeList.setAttribute('data-branch', activeBranch);
     modalDna.textContent = Math.floor(state.dna).toLocaleString('zh-CN');
     var list = UPG.UPGRADES.filter(function (u) { return u.branch === activeBranch; });
@@ -1857,6 +1891,7 @@
           : '尚未择定零号疫区 · 请先点击地图上的地区并设为起点');
     }
     speed = s;
+    if (renderer) renderer.setFlowSpeed(s === 0 ? 0.35 : s === 1 ? 1 : s === 2 ? 1.75 : 2.7);
     var buttons = speedBox.querySelectorAll('button');
     for (var b = 0; b < buttons.length; b++) {
       buttons[b].classList.toggle('active', Number(buttons[b].getAttribute('data-speed')) === s);
@@ -1885,7 +1920,10 @@
       }
       return;
     }
-    if (!realmLayer.hidden) return;
+    if (!realmLayer.hidden) {
+      if (e.key === 'Escape') disarmRealmConfirm();
+      return;
+    }
     if (!endingModal.hidden) return;
     if (!omenLayer.hidden) {
       if (e.key === 'Escape' || e.key === 'Enter' || e.code === 'Space') {

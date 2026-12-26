@@ -93,6 +93,10 @@
       id: 'purge', status: 'won', label: '胜利', title: '全球肃清',
       text: '疫病席卷诸域，天下死伤枕藉，旧日秩序尽数倾覆。'
     },
+    mortal_end: {
+      id: 'mortal_end', status: 'won', label: '胜利', title: '人界独尊',
+      text: '疫病遍染诸域，人界尽归疫病统治。疫旗止步云阶，不再上行下探，此界从此独尊。'
+    },
     cure: {
       id: 'cure', status: 'lost', label: '失败', title: '解药问世',
       text: '联合丹阁炼成解药，瘟疫终被扑灭。'
@@ -908,11 +912,20 @@
 
     function chooseRealm(realm) {
       if (state.phase !== 'choice') return false;
-      if (realm !== 'heaven' && realm !== 'underworld') return false;
-      state.phase = realm;
-      pushNews(state.day, 'milestone', realm === 'heaven' ? '疫旗直指云阶：攻打天庭。' : '疫旗沉入幽冥：侵入地府。');
-      recomputeModifiers();
-      return true;
+      if (realm === 'heaven' || realm === 'underworld') {
+        state.phase = realm;
+        pushNews(state.day, 'milestone', realm === 'heaven' ? '疫旗直指云阶：攻打天庭。' : '疫旗沉入幽冥：侵入地府。');
+        recomputeModifiers();
+        return true;
+      }
+      if (realm === 'mortal_end') {
+        state.phase = 'mortal';
+        pushNews(state.day, 'milestone', '疫旗留驻人界：就此收场。');
+        recomputeModifiers();
+        finish('won', 'mortal_end');
+        return true;
+      }
+      return false;
     }
 
     function finish(status, ending) {

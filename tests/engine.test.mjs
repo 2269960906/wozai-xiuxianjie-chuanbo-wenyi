@@ -521,6 +521,49 @@ test('§5.8B：彻底统治——全部地区染病且未达肃清阈值即进�
   assert.ok(state.news.some(n => n.text.includes('攻打天庭')));
 });
 
+test('§5.8B：「留驻人界」结束选项——直接终局胜利 mortal_end，按人界正常灵气结算', () => {
+  assert.equal(Engine.ENDINGS.mortal_end.id, 'mortal_end');
+  assert.equal(Engine.ENDINGS.mortal_end.status, 'won');
+  assert.equal(Engine.ENDINGS.mortal_end.label, '胜利');
+  assert.equal(Engine.ENDINGS.mortal_end.title, '人界独尊');
+
+  const game = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  game.start('qinglan');
+  assert.equal(game.chooseRealm('mortal_end'), false, '非抉择阶段不可留驻');
+  for (const r of game.state.regions) {
+    if (!r.infectedEver) {
+      const c = Math.min(100, r.S);
+      r.S -= c; r.I += c; r.infectedEver = true;
+    }
+  }
+  game.state.totalInfectedEver = 1e4;
+  game.state.day = 30;
+  game.state.phase = 'choice';
+  const choice = Engine.loadGame(JSON.stringify(game.exportSave()));
+  assert.equal(choice.state.phase, 'choice');
+
+  assert.equal(choice.chooseRealm('mortal_end'), true);
+  assert.equal(choice.state.phase, 'mortal');
+  assert.equal(choice.state.status, 'won');
+  assert.equal(choice.state.ending, 'mortal_end');
+  assert.equal(choice.state.endingDay, 30);
+  assert.ok(choice.state.news.some(n => n.kind === 'ending' && n.text.includes('人界独尊')));
+  assert.equal(choice.chooseRealm('heaven'), false, '终局后不可再进两界');
+  assert.equal(choice.chooseRealm('mortal_end'), false);
+
+  const after = Engine.loadGame(JSON.stringify(choice.exportSave()));
+  assert.equal(after.state.status, 'won');
+  assert.equal(after.state.ending, 'mortal_end');
+  after.tick();
+  assert.equal(after.state.day, 30, '终局后不再推进');
+
+  const res = Engine.computeQiSettlement(choice.state, null);
+  assert.equal(res.won, true);
+  const expected = Math.round((Engine.QI_SETTLE.winBase + 37 * Engine.QI_SETTLE.winPerRegion +
+    Math.max(0, Engine.constants.MAX_DAYS - 30) * Engine.QI_SETTLE.winDayRate) * 1.0) + Engine.QI_SETTLE.firstWinBonus;
+  assert.equal(res.qi, expected, '按人界正常公式结算、不翻倍');
+});
+
 test('§5.8B：旧版「全球肃清」存档仍可兼容载入', () => {
   const game = Engine.createGame({ seed: 11 });
   game.start('qinglan');

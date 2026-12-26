@@ -1,9 +1,10 @@
-// Canvas 2D 地图渲染：虚构世界、航线、地区节点
+// Canvas 2D 地图渲染：虚构世界、航线、人员流动、地区图标节点
 (function (root) {
   'use strict';
 
   var MAP_W = 1000;
-  var MAP_H = 551;
+  var MAP_H = 1000 * 1024 / 1792; // 与 assets/world-map.jpg (1792x1024) 等比
+  var TAU = Math.PI * 2;
 
   function hexToRgba(hex, alpha) {
     var h = hex.replace('#', '');
@@ -12,11 +13,20 @@
     return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
   }
 
+  function quadAt(p1x, p1y, cx, cy, p2x, p2y, t) {
+    var u = 1 - t;
+    return {
+      x: u * u * p1x + 2 * u * t * cx + t * t * p2x,
+      y: u * u * p1y + 2 * u * t * cy + t * t * p2y
+    };
+  }
+
   function MapRenderer(canvas, data, callbacks) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.data = data;
     this.callbacks = callbacks || {};
+    this.icons = this.callbacks.icons || (root.RegionIcons && root.RegionIcons.ICONS) || {};
     this.cssW = 1;
     this.cssH = 1;
     this.scale = 1;
@@ -26,6 +36,14 @@
     this.selectedId = null;
     this.state = null;
     this.coarse = !!(typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+    this.flowTime = 0;
+    this.flowSpeed = 0.35;
+    this._rmDrawn = false;
+    this._lastTs = 0;
+    this._lastDraw = 0;
+    this._pathCache = {};
+
+    this._buildFlows();
 
     var self = this;
     this._bg = new Image();
@@ -43,7 +61,42 @@
     }
     window.addEventListener('resize', function () { self.resize(); });
     this.resize();
+    this._startFlowLoop();
   }
+
+  MapRenderer.prototype._hash = function (n) {
+    var x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+    return Math.floor((x - Math.floor(x)) * 100000);
+  };
+
+  // 沿每条开放航线预生成确定性的流动粒子（仅视觉，不参与引擎随机）
+  MapRenderer.prototype._buildFlows = function () {
+    var movers = [];
+    var routes = this.data.ROUTES;
+    for (var i = 0; i < routes.length; i++) {
+      var r = routes[i];
+      var a = this.data.byId[r.a], b = this.data.byId[r.b];
+      if (!a || !b) continue;
+      var base = Math.min(a.pop, b.pop);
+      var count;
+      if (r.type === 'land') count = base > 16000000 ? 3 : 2;
+      else if (r.type === 'sea') count = base > 20000000 ? 2 : 1;
+      else count = base > 18000000 ? 2 : 1;
+      for (var m = 0; m < count; m++) {
+        var seed = this._hash(i * 7 + m * 13 + 1);
+        movers.push({
+          ri: i,
+          type: r.type,
+          dir: (m % 2 === 0) ? 1 : -1,
+          offset: (seed % 1000) / 1000,
+          speed: (r.type === 'land' ? 0.082 : r.type === 'sea' ? 0.052 : 0.105) * (0.78 + ((seed >> 3) % 89) / 220),
+          phase: (seed % 628) / 100,
+          lane: ((m >> 1) % 2 === 0) ? 1 : -1
+        });
+      }
+    }
+    this._movers = movers;
+  };
 
   MapRenderer.prototype.resize = function () {
     var parent = this.canvas.parentElement;
@@ -91,8 +144,8 @@
   };
 
   MapRenderer.prototype._nodeRadius = function (r) {
-    var base = 4.5 + Math.sqrt(r.pop / 1e6) * 1.45;
-    return Math.max(this.coarse ? 7 : 5.5, base * Math.max(this.scale, 0.55));
+    var base = 8.2 + Math.sqrt(r.pop / 1e6) * 1.22;
+    return Math.max(this.coarse ? 8 : 7, base * Math.max(this.scale, 0.55));
   };
 
   MapRenderer.prototype._onMove = function (e) {
@@ -112,6 +165,160 @@
   MapRenderer.prototype.setState = function (state) { this.state = state; };
   MapRenderer.prototype.setSelected = function (id) { this.selectedId = id; this.render(); };
 
+  MapRenderer.prototype.setFlowSpeed = function (mult) {
+    if (typeof mult === 'number' && isFinite(mult)) this.flowSpeed = mult;
+  };
+
+  MapRenderer.prototype._reducedMotion = function () {
+    return typeof document !== 'undefined' && document.body && document.body.classList.contains('reduce-motion');
+  };
+
+  MapRenderer.prototype._worldVisible = function () {
+    if (typeof document === 'undefined') return true;
+    var layers = document.querySelectorAll('.gate, .menu-layer');
+    for (var i = 0; i < layers.length; i++) {
+      if (!layers[i].hidden) return false;
+    }
+    return true;
+  };
+
+  MapRenderer.prototype._startFlowLoop = function () {
+    var self = this;
+    if (typeof requestAnimationFrame !== 'function') return;
+    function step(ts) {
+      self._raf = requestAnimationFrame(step);
+      if (!self._lastTs) self._lastTs = ts;
+      var dt = Math.min(0.1, (ts - self._lastTs) / 1000);
+      self._lastTs = ts;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (self._reducedMotion()) {
+        // 减少动效：清零流动粒子后只重绘一帧，之后不再自动刷新
+        self.flowTime = 0;
+        if (!self._rmDrawn) { self._rmDrawn = true; self.render(); }
+        return;
+      }
+      self._rmDrawn = false;
+      self.flowTime += dt * self.flowSpeed;
+      if (ts - self._lastDraw < 33) return;
+      self._lastDraw = ts;
+      if (!self._worldVisible()) return;
+      self.render();
+    }
+    this._raf = requestAnimationFrame(step);
+  };
+
+  MapRenderer.prototype._getPath = function (d) {
+    var p = this._pathCache[d];
+    if (!p) { p = new Path2D(d); this._pathCache[d] = p; }
+    return p;
+  };
+
+  MapRenderer.prototype._routeGeom = function (route, p1, p2) {
+    var mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+    var dx = p2.x - p1.x, dy = p2.y - p1.y;
+    if (route.type === 'air') return { cx: mx - dy * 0.16, cy: my + dx * 0.16 };
+    if (route.type === 'sea') return { cx: mx + dy * 0.14, cy: my - dx * 0.14 };
+    return { cx: mx, cy: my };
+  };
+
+  MapRenderer.prototype._isRouteClosed = function (route, stateById) {
+    var sa = stateById[route.a], sb = stateById[route.b];
+    if (!sa || !sb) return false;
+    if (route.type === 'land') return !!(sa.closedLand || sb.closedLand);
+    if (route.type === 'air') return !!(sa.closedAir || sb.closedAir);
+    return !!(sa.closedSea || sb.closedSea);
+  };
+
+  MapRenderer.prototype._drawFlows = function (stateById) {
+    var ctx = this.ctx;
+    var routes = this.data.ROUTES;
+    var movers = this._movers;
+    var ms = Math.max(0.78, Math.min(1.2, this.scale * 1.12));
+    for (var m = 0; m < movers.length; m++) {
+      var mv = movers[m];
+      var route = routes[mv.ri];
+      if (!route) continue;
+      if (this._isRouteClosed(route, stateById)) continue;
+      var ra = this.data.byId[route.a], rb = this.data.byId[route.b];
+      if (!ra || !rb) continue;
+      var p1 = this.toScreen(ra.x, ra.y), p2 = this.toScreen(rb.x, rb.y);
+      var ctrl = this._routeGeom(route, p1, p2);
+      var raw = (mv.offset + this.flowTime * mv.speed) % 1;
+      if (raw < 0) raw += 1;
+      var t = mv.dir > 0 ? raw : 1 - raw;
+      var fade = Math.min(1, Math.min(t, 1 - t) / 0.07);
+      if (fade <= 0.03) continue;
+      var srcId = mv.dir > 0 ? route.a : route.b;
+      var srcState = stateById[srcId];
+      var infected = !!(srcState && srcState.I > 0);
+      var col = infected ? 'rgba(178,59,42,' : 'rgba(43,38,32,';
+
+      if (mv.type === 'land') {
+        // 陆路：三连行旅足迹（前大后小）
+        for (var d = 0; d < 3; d++) {
+          var td = t - mv.dir * d * 0.012;
+          if (td <= 0 || td >= 1) continue;
+          var pd = quadAt(p1.x, p1.y, ctrl.cx, ctrl.cy, p2.x, p2.y, td);
+          var rr = (1.45 - d * 0.32) * ms;
+          ctx.beginPath();
+          ctx.arc(pd.x, pd.y, rr, 0, TAU);
+          ctx.fillStyle = col + ((fade * (0.85 - d * 0.22)).toFixed(3)) + ')';
+          ctx.fill();
+        }
+      } else {
+        var pt = quadAt(p1.x, p1.y, ctrl.cx, ctrl.cy, p2.x, p2.y, t);
+        var tx = 2 * (1 - t) * (ctrl.cx - p1.x) + 2 * t * (p2.x - ctrl.cx);
+        var ty = 2 * (1 - t) * (ctrl.cy - p1.y) + 2 * t * (p2.y - ctrl.cy);
+        var len = Math.sqrt(tx * tx + ty * ty) || 1;
+        var nx = -ty / len, ny = tx / len;
+        var lane = mv.lane * 1.7 * ms;
+        var px = pt.x + nx * lane, py = pt.y + ny * lane;
+        var ang = Math.atan2(ty, tx);
+        if (mv.dir < 0) ang += Math.PI;
+        ctx.save();
+        ctx.translate(px, py);
+        if (mv.type === 'sea') {
+          // 海路：小帆船
+          ctx.rotate(ang);
+          ctx.scale(ms, ms);
+          ctx.beginPath();
+          ctx.moveTo(-3.8, 0.2);
+          ctx.quadraticCurveTo(0, 3.3, 3.8, 0.2);
+          ctx.closePath();
+          ctx.fillStyle = col + (fade * 0.88).toFixed(3) + ')';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(-0.3, -4.6);
+          ctx.lineTo(2.7, -0.7);
+          ctx.lineTo(-0.3, -0.7);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(246,240,223,' + (fade * 0.95).toFixed(3) + ')';
+          ctx.fill();
+          ctx.strokeStyle = col + (fade * 0.85).toFixed(3) + ')';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(-0.3, -4.8);
+          ctx.lineTo(-0.3, 0.4);
+          ctx.stroke();
+        } else {
+          // 空路：展翅飞鸟
+          ctx.rotate(ang);
+          var flap = Math.sin(this.flowTime * 7 + mv.phase) * 1.5;
+          ctx.beginPath();
+          ctx.moveTo(-4.6 * ms, -0.4 * ms - flap * ms);
+          ctx.quadraticCurveTo(-2.2 * ms, -2.8 * ms + flap * ms, 0, 0);
+          ctx.quadraticCurveTo(2.2 * ms, -2.8 * ms + flap * ms, 4.6 * ms, -0.4 * ms - flap * ms);
+          ctx.strokeStyle = col + (fade * 0.82).toFixed(3) + ')';
+          ctx.lineWidth = 1.5 * ms;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+  };
+
   MapRenderer.prototype.render = function () {
     var ctx = this.ctx;
     var w = this.cssW, h = this.cssH;
@@ -119,15 +326,13 @@
     if (!ctx) return;
 
     // 绢底衬色（底图加载前/失败时兜底）
-    ctx.fillStyle = '#EFE8D6';
+    ctx.fillStyle = '#E5DCC7';
     ctx.fillRect(0, 0, w, h);
 
-    // 青绿山水底图：cover 铺满画布
+    // 青绿山水底图：与节点共用同一 contain 变换，确保坐标严格对应
     var bg = this._bg;
     if (bg && bg.complete && bg.naturalWidth > 0) {
-      var s = Math.max(w / bg.naturalWidth, h / bg.naturalHeight);
-      var dw = bg.naturalWidth * s, dh = bg.naturalHeight * s;
-      ctx.drawImage(bg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      ctx.drawImage(bg, this.offX, this.offY, MAP_W * scale, MAP_H * scale);
     }
 
     if (!this.state) return;
@@ -145,54 +350,42 @@
       if (!ra || !rb) continue;
       var p1 = this.toScreen(ra.x, ra.y), p2 = this.toScreen(rb.x, rb.y);
       var highlight = this.selectedId && (route.a === this.selectedId || route.b === this.selectedId);
-      var sa = stateById[route.a], sb = stateById[route.b];
-      var closed = false;
-      if (sa && sb) {
-        if (route.type === 'land') closed = !!(sa.closedLand || sb.closedLand);
-        else if (route.type === 'air') closed = !!(sa.closedAir || sb.closedAir);
-        else closed = !!(sa.closedSea || sb.closedSea);
-      }
+      var closed = this._isRouteClosed(route, stateById);
       ctx.save();
       ctx.beginPath();
-      // 轻微弧线，避免与陆路重合
-      if (route.type === 'air') {
-        var mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
-        var dx = p2.x - p1.x, dy = p2.y - p1.y;
-        var bend = 0.16;
-        ctx.moveTo(p1.x, p1.y);
-        ctx.quadraticCurveTo(mx - dy * bend, my + dx * bend, p2.x, p2.y);
-      } else if (route.type === 'sea') {
-        var mx2 = (p1.x + p2.x) / 2, my2 = (p1.y + p2.y) / 2;
-        var dx2 = p2.x - p1.x, dy2 = p2.y - p1.y;
-        var bend2 = -0.14;
-        ctx.moveTo(p1.x, p1.y);
-        ctx.quadraticCurveTo(mx2 - dy2 * bend2, my2 + dx2 * bend2, p2.x, p2.y);
-      } else {
+      if (route.type === 'land') {
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
+      } else {
+        var ctrl = this._routeGeom(route, p1, p2);
+        ctx.moveTo(p1.x, p1.y);
+        ctx.quadraticCurveTo(ctrl.cx, ctrl.cy, p2.x, p2.y);
       }
       if (closed) {
         ctx.setLineDash([1, 5]);
-        ctx.strokeStyle = highlight ? 'rgba(66,95,64,0.45)' : 'rgba(66,95,64,0.18)';
+        ctx.strokeStyle = highlight ? 'rgba(76,70,60,0.45)' : 'rgba(76,70,60,0.18)';
         ctx.lineWidth = 1;
       } else if (route.type === 'land') {
         ctx.setLineDash([]);
-        ctx.strokeStyle = highlight ? 'rgba(126,98,36,0.85)' : 'rgba(126,98,36,0.25)';
+        ctx.strokeStyle = highlight ? 'rgba(28,25,21,0.85)' : 'rgba(28,25,21,0.25)';
         ctx.lineWidth = highlight ? 1.6 : 1;
       } else if (route.type === 'air') {
         ctx.setLineDash([2, 5]);
-        ctx.strokeStyle = highlight ? 'rgba(78,147,166,0.9)' : 'rgba(78,147,166,0.22)';
+        ctx.strokeStyle = highlight ? 'rgba(140,134,120,0.9)' : 'rgba(140,134,120,0.22)';
         ctx.lineWidth = highlight ? 1.5 : 1;
       } else {
         ctx.setLineDash([7, 5]);
-        ctx.strokeStyle = highlight ? 'rgba(95,138,92,0.9)' : 'rgba(95,138,92,0.22)';
+        ctx.strokeStyle = highlight ? 'rgba(46,155,230,0.9)' : 'rgba(46,155,230,0.22)';
         ctx.lineWidth = highlight ? 1.5 : 1;
       }
       ctx.stroke();
       ctx.restore();
     }
 
-    // 地区节点
+    // 人员流动（减少动效开关打开时停用）
+    if (!this._reducedMotion()) this._drawFlows(stateById);
+
+    // 地区节点（名称徽记图标）
     var fontPx = Math.max(this.coarse ? 10 : 9, Math.min(12.5, 11.5 * scale + 3.4));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
@@ -203,47 +396,84 @@
       var reg = order[n];
       var st = stateById[reg.id];
       var pos = this.toScreen(reg.x, reg.y);
-      var color = groupColor[reg.group] || '#7FA3AF';
+      var color = groupColor[reg.group] || '#8C8678';
       var rad = this._nodeRadius(reg);
       var selected = this.selectedId === reg.id;
       var hovered = this.hoverId === reg.id;
-      var infected = st && st.I > 0;
+      var infected = !!(st && st.I > 0);
 
       // 外光晕
       if (selected || hovered || infected) {
-        var glowColor = infected ? 'rgba(168,75,54,0.25)' : hexToRgba(color, 0.22);
+        var glowColor = infected ? 'rgba(196,54,40,0.25)' : hexToRgba(color, 0.22);
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, rad + (selected ? 7 : 4), 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y, rad + (selected ? 7 : 4), 0, TAU);
         ctx.fillStyle = glowColor;
         ctx.fill();
       }
 
-      // 节点主体
-      var grad = ctx.createRadialGradient(pos.x - rad * 0.3, pos.y - rad * 0.35, rad * 0.15, pos.x, pos.y, rad);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(0.25, color);
-      grad.addColorStop(1, hexToRgba(color, 0.75));
+      // 徽记底盘（纸色圆牌）
       ctx.beginPath();
-      ctx.arc(pos.x, pos.y, rad, 0, Math.PI * 2);
+      ctx.arc(pos.x, pos.y, rad, 0, TAU);
+      var grad = ctx.createRadialGradient(pos.x - rad * 0.35, pos.y - rad * 0.4, rad * 0.12, pos.x, pos.y, rad);
+      if (infected) {
+        grad.addColorStop(0, '#FDF6EF');
+        grad.addColorStop(1, '#F0DDD0');
+      } else {
+        grad.addColorStop(0, '#FDF9EF');
+        grad.addColorStop(1, '#EEE4CE');
+      }
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.lineWidth = infected ? 2 : 1.2;
-      ctx.strokeStyle = infected ? '#A84B36' : 'rgba(18,44,54,0.35)';
+      ctx.lineWidth = infected ? 2 : 1.7;
+      ctx.strokeStyle = infected ? '#C43628' : color;
       ctx.stroke();
+
+      // 名称对应图标
+      var icon = this.icons[reg.id];
+      if (icon) {
+        var box = rad * 1.48;
+        var ik = box / 24;
+        ctx.save();
+        ctx.translate(pos.x, pos.y);
+        ctx.scale(ik, ik);
+        ctx.translate(-12, -12);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        var ii, ip;
+        if (icon.f) {
+          ctx.fillStyle = color;
+          for (ii = 0; ii < icon.f.length; ii++) { ip = this._getPath(icon.f[ii]); ctx.fill(ip); }
+        }
+        if (icon.p) {
+          ctx.fillStyle = '#FBF6E8';
+          for (ii = 0; ii < icon.p.length; ii++) { ip = this._getPath(icon.p[ii]); ctx.fill(ip); }
+        }
+        if (icon.s) {
+          ctx.strokeStyle = '#2B2620';
+          ctx.lineWidth = 1.8;
+          for (ii = 0; ii < icon.s.length; ii++) { ip = this._getPath(icon.s[ii]); ctx.stroke(ip); }
+        }
+        if (icon.ps) {
+          ctx.strokeStyle = '#FBF6E8';
+          ctx.lineWidth = 1.5;
+          for (ii = 0; ii < icon.ps.length; ii++) { ip = this._getPath(icon.ps[ii]); ctx.stroke(ip); }
+        }
+        ctx.restore();
+      }
 
       // 防疫等级弧环：1 级 1/3 圈，满级整圈
       if (st && st.protectionLevel > 0) {
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, rad + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (st.protectionLevel / 3));
-        ctx.strokeStyle = 'rgba(95,138,92,0.9)';
+        ctx.arc(pos.x, pos.y, rad + 3, -Math.PI / 2, -Math.PI / 2 + TAU * (st.protectionLevel / 3));
+        ctx.strokeStyle = 'rgba(94,127,90,0.9)';
         ctx.lineWidth = 1.6;
         ctx.stroke();
       }
 
       if (selected) {
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y, rad + 4.5, 0, Math.PI * 2);
-        ctx.strokeStyle = '#122C36';
+        ctx.arc(pos.x, pos.y, rad + 4.5, 0, TAU);
+        ctx.strokeStyle = '#1C1915';
         ctx.lineWidth = 1.6;
         ctx.stroke();
       }
@@ -253,17 +483,17 @@
       ctx.font = '500 ' + fontPx.toFixed(1) + 'px "LXGW WenKai", "FangSong", "Microsoft YaHei", serif';
       var tw = ctx.measureText(label).width;
       var lx = pos.x, ly = pos.y + rad + 3;
-      var box = { x: lx - tw / 2 - 3, y: ly - 1, w: tw + 6, h: fontPx + 4 };
+      var boxRect = { x: lx - tw / 2 - 3, y: ly - 1, w: tw + 6, h: fontPx + 4 };
       var overlap = false;
       for (var q = 0; q < drawnLabels.length; q++) {
         var o = drawnLabels[q];
-        if (box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y) { overlap = true; break; }
+        if (boxRect.x < o.x + o.w && boxRect.x + boxRect.w > o.x && boxRect.y < o.y + o.h && boxRect.y + boxRect.h > o.y) { overlap = true; break; }
       }
       if (!overlap || selected || hovered) {
-        drawnLabels.push(box);
-        ctx.fillStyle = 'rgba(247,243,232,0.85)';
-        ctx.fillRect(box.x, box.y, box.w, box.h);
-        ctx.fillStyle = selected ? '#122C36' : (infected ? '#8F3A28' : '#31424C');
+        drawnLabels.push(boxRect);
+        ctx.fillStyle = 'rgba(245,239,224,0.85)';
+        ctx.fillRect(boxRect.x, boxRect.y, boxRect.w, boxRect.h);
+        ctx.fillStyle = selected ? '#1C1915' : (infected ? '#8E241A' : '#3A352C');
         ctx.fillText(label, lx, ly);
       }
     }
@@ -275,9 +505,9 @@
         var sp = this.toScreen(sr.x, sr.y);
         var rr = this._nodeRadius(sr) + 11;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, rr, 0, Math.PI * 2);
+        ctx.arc(sp.x, sp.y, rr, 0, TAU);
         ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(168,75,54,0.85)';
+        ctx.strokeStyle = 'rgba(196,54,40,0.85)';
         ctx.lineWidth = 1.3;
         ctx.stroke();
         ctx.setLineDash([]);
