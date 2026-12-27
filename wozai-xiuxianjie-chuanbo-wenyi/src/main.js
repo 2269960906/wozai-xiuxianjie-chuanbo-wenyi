@@ -1315,7 +1315,7 @@
               '<span>大道 <b>' + (info.daosway ? '已动摇' : '未动摇') + '</b></span>' +
             '</div>' +
           '</div>' +
-          '<div class="realm-brief">疫气自九重天接引云台而起；下层重天染疫达一成开启相邻天门，不足三成重封。' +
+          '<div class="realm-brief">疫气自九重天接引云台而起；下层重天染疫达一成开启相邻天门，不足 3% 重封。' +
             '二至九重十五宫尽曾染疫且全庭染疫 ≥40% 即 <b>大道动摇</b>，一重天大罗宫开放；昊天染疫即胜「大罗染劫」，周天净世 100% 即败「周天荡疫」。点击宫阙查看详情。</div>' +
           '<div class="realm-quest">动摇进度：十五宫曾染 <b>' + ever15 + ' / 15</b> · 全庭染疫 <b>' + (info.ratio * 100).toFixed(1) + '%</b> · 香尽 <b>' + info.incenseCount + '</b> 次 · 天雷 <b>' + info.strikeCount + '</b> 次</div>';
         return;
@@ -1375,7 +1375,7 @@
             '<span>殿门已启 <b>' + countTrue(info.doors) + ' / 9</b></span>' +
           '</div>' +
         '</div>' +
-        '<div class="realm-brief">疫气自鬼门关沿黄泉路扩散；十殿成链，前殿染疫达一成开启后一殿门、不足三成重封，九殿曾染疫则后门直通轮回台。' +
+        '<div class="realm-brief">疫气自鬼门关沿黄泉路扩散；十殿成链，前殿染疫达一成开启后一殿门、不足 3% 重封，九殿曾染疫则后门直通轮回台。' +
           '十殿阎王全部曾染疫即胜「十殿蒙疫」；莲花池 100% 地藏王苏醒即败「地藏苏醒」。点击殿宇或地标查看详情。</div>' +
         '<div class="realm-quest">当前：莲花池 <b>' + info.lotus.toFixed(1) + '%</b>（' + info.lotusRate.toFixed(2) + '/日）· 度化受阻 <b>×' + info.lotusBlocks + '</b> · 镇魂 <b>×' + info.zhenhunForce.toFixed(2) + '</b> · ' + (info.backdoor ? '<b>后门已开</b>' : '后门未开') + ' · ' + (info.reorder ? '<b>轮回失序</b>' : '轮回安定') + '</div>';
       return;
@@ -1424,7 +1424,7 @@
       (entry.dizang ? '<div class="realm-detail-line">地藏王：不染疫，常驻莲花池；池满 100% 即苏醒，本局告败（当前 <b>' + info.lotus.toFixed(1) + '%</b>）。</div>' : '') +
       (entry.kind === 'hall' && info.lotusBlocks > 0 ? '<div class="realm-detail-line">度化受阻：同时有 ' + info.hotHalls + ' 殿染疫率 ≥20%，莲花池减速至 ' + Math.round(info.lotusSlow * 100) + '%。</div>' : '') +
       '<div class="realm-detail-line">连通：' + (routes2.length ? routes2.join('　') : '无') + '</div>' +
-      (entry.kind === 'hall' ? '<div class="realm-detail-line">链位：第 ' + entry.hall + ' 殿（' + entry.king + '）；本殿染疫率达一成开启下一殿门，不足三成重封。' + (entry.hall === 9 ? '九殿曾染疫后后门直通轮回台。' : '') + '</div>' : '');
+      (entry.kind === 'hall' ? '<div class="realm-detail-line">链位：第 ' + entry.hall + ' 殿（' + entry.king + '）；本殿染疫率达一成开启下一殿门，不足 3% 重封。' + (entry.hall === 9 ? '九殿曾染疫后后门直通轮回台。' : '') + '</div>' : '');
   }
 
   infoPanel.addEventListener('click', function (e) {
@@ -1788,7 +1788,7 @@
     html += specRowHtml({
       cls: 'panguan', seal: '判', name: '判官', count: fmtNum(c.panguan.pop),
       meta: '<span class="rs-i">染 ' + fmtNum(c.panguan.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.panguan.R) + '</span>',
-      note: '轮回台染疫后：已愈判官每日可重新感疫'
+      note: '轮回台染疫（≥20%）后：已愈判官每日 0.5% 返归易感'
     });
     html += specRowHtml({
       cls: 'yinchai', seal: '差', name: '阴差', em: '牛头马面 · 黑白无常 · 孟婆', count: fmtNum(c.yinchai.pop),
@@ -1798,7 +1798,7 @@
     html += specRowHtml({
       cls: 'guizu', seal: '卒', name: '鬼卒 · 游魂', count: fmtNum(c.guizu.pop),
       meta: '<span class="rs-i">染 ' + fmtNum(c.guizu.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.guizu.R) + '</span>',
-      note: '数量最众 · 轮回失序后已愈者亦可重新感疫'
+      note: '数量最众 · 轮回失序后已愈者每日 0.5% 返归易感'
     });
     var dz = c.dizang;
     html += specRowHtml({
