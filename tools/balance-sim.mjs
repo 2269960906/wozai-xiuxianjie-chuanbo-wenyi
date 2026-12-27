@@ -22,10 +22,13 @@ export function playGame({ seed, difficulty, start = 'qinglan', order = BUILD_OR
   const game = Engine.createGame({ seed, difficulty });
   game.start(start);
   const state = game.state;
+  const knownCults = new Set(state.cultivators);
+  let entrants = 0;
   let guard = 0;
   let lastBuyDay = -1;
   while (state.status === 'playing' && state.phase === 'mortal' && guard++ < 1200) {
     game.tick();
+    for (const c of state.cultivators) if (!knownCults.has(c)) { knownCults.add(c); entrants++; }
     if (state.status !== 'playing' || state.phase !== 'mortal') break;
     if (state.boonOffer) {
       const picked = game.chooseBoon(0);
@@ -61,7 +64,7 @@ export function playGame({ seed, difficulty, start = 'qinglan', order = BUILD_OR
     seed, difficulty, start,
     status: state.status, ending, day: state.day,
     ever, total: state.regions.length, deadRatio: dead / pop,
-    dna: state.dna, nan, guard
+    dna: state.dna, entrants, nan, guard
   };
 }
 
@@ -74,7 +77,7 @@ function main() {
   const report = {};
 
   for (const difficulty of diffs) {
-    const agg = { runs: count, won: 0, ended: 0, nan: 0, stuck: 0, endings: {}, days: [], deadRatios: [], everFull: 0 };
+    const agg = { runs: count, won: 0, ended: 0, nan: 0, stuck: 0, endings: {}, days: [], deadRatios: [], entrants: [], everFull: 0 };
     for (let i = 0; i < count; i++) {
       const start = starts[i % starts.length];
       const r = playGame({ seed: baseSeed + i * 7919, difficulty, start });
@@ -85,13 +88,17 @@ function main() {
       agg.endings[r.ending] = (agg.endings[r.ending] || 0) + 1;
       agg.days.push(r.day);
       agg.deadRatios.push(r.deadRatio);
+      agg.entrants.push(r.entrants);
       if (r.ever === r.total) agg.everFull++;
     }
     const avg = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
     agg.avgDay = Math.round(avg(agg.days));
     agg.avgDeadRatio = Number(avg(agg.deadRatios).toFixed(3));
     agg.winRate = Number((agg.won / count).toFixed(3));
-    delete agg.days; delete agg.deadRatios;
+    agg.avgEntrants = Math.round(avg(agg.entrants));
+    agg.minEntrants = Math.min(...agg.entrants);
+    agg.maxEntrants = Math.max(...agg.entrants);
+    delete agg.days; delete agg.deadRatios; delete agg.entrants;
     report[difficulty] = agg;
   }
 
@@ -101,7 +108,7 @@ function main() {
     console.log(`平衡模拟（每档 ${count} 局，种子 ${baseSeed}+i*7919，起点轮换 ${starts.join('/')}）`);
     for (const d of diffs) {
       const a = report[d];
-      console.log(`${d.padEnd(6)} 胜率 ${(a.winRate * 100).toFixed(1)}%  结局 ${JSON.stringify(a.endings)}  平均 ${a.avgDay} 天  完整感染 ${a.everFull}/${a.runs}  平均死亡比 ${a.avgDeadRatio}  NaN=${a.nan}  死循环=${a.stuck}`);
+      console.log(`${d.padEnd(6)} 胜率 ${(a.winRate * 100).toFixed(1)}%  结局 ${JSON.stringify(a.endings)}  平均 ${a.avgDay} 天  完整感染 ${a.everFull}/${a.runs}  平均死亡比 ${a.avgDeadRatio}  凡人入道 ${a.avgEntrants}（${a.minEntrants}–${a.maxEntrants}）  NaN=${a.nan}  死循环=${a.stuck}`);
     }
   }
 }
