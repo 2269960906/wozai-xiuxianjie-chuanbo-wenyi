@@ -166,6 +166,10 @@
         <span>减少动效（关闭标题浮尘与呼吸光）</span>
         <input type="checkbox" id="reduceMotionChk">
       </label>
+      <label class="setting-row">
+        <span>打开面板时暂停时间（关闭后开技能树、修士等面板时时间继续流动）</span>
+        <input type="checkbox" id="pauseOnPanelChk">
+      </label>
       <div class="setting-row">
         <span>清除本机存档、设置与灵气</span>
         <button type="button" class="btn-line danger" id="clearDataBtn">清除</button>
@@ -456,17 +460,41 @@
   </section>
 
   <div class="modal-mask" id="evolveModal" hidden>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="evolveTitle">
-      <header class="modal-head">
+    <div class="modal evolve-modal" role="dialog" aria-modal="true" aria-labelledby="evolveTitle">
+      <header class="modal-head evolve-head">
         <div class="modal-title-wrap">
           <h2 id="evolveTitle">三系进化</h2>
           <div class="modal-dna"><span>DNA</span><strong id="modalDna">0</strong></div>
         </div>
-        <button type="button" class="modal-close" id="closeEvolve" aria-label="关闭">×</button>
+        <div class="tree-tools">
+          <button type="button" class="tree-tool" id="evolveZoomOut" aria-label="缩小技能树" title="缩小">−</button>
+          <button type="button" class="tree-tool tree-tool-wide" id="evolveZoomReset" title="适配全图 / 复位视图">居中</button>
+          <button type="button" class="tree-tool" id="evolveZoomIn" aria-label="放大技能树" title="放大">＋</button>
+          <button type="button" class="modal-close" id="closeEvolve" aria-label="关闭">×</button>
+        </div>
       </header>
-      <nav class="branch-tabs" id="branchTabs" role="tablist"></nav>
-      <div class="branch-sub" id="branchSub"></div>
-      <div class="upgrade-list" id="upgradeList"></div>
+      <div class="tree-legend" id="treeLegend">
+        <div class="tree-branch-nav" id="treeBranchNav" role="tablist" aria-label="跳到分支">
+          <button type="button" role="tab" data-tree-branch="spread">传播</button>
+          <button type="button" role="tab" data-tree-branch="symptom">症状</button>
+          <button type="button" role="tab" data-tree-branch="ability">能力</button>
+        </div>
+        <div class="tree-legend-dots">
+          <span><i class="tlg tlg-owned"></i>已悟</span>
+          <span><i class="tlg tlg-available"></i>可悟</span>
+          <span><i class="tlg tlg-ready"></i>资粮不足</span>
+          <span><i class="tlg tlg-locked"></i>未启</span>
+          <span><i class="tlg tlg-excluded"></i>互斥</span>
+          <span class="tree-hint">拖拽平移 · 滚轮/双指缩放 · 点击节点</span>
+        </div>
+      </div>
+      <div class="tree-viewport" id="upgradeTree" tabindex="0" aria-label="三系技能树，可拖拽平移与缩放">
+        <div class="tree-world" id="upgradeWorld">
+          <svg class="tree-edges" id="upgradeEdges" viewBox="0 0 1240 600" width="1240" height="600" aria-hidden="true"></svg>
+          <div class="tree-nodes" id="upgradeNodes"></div>
+        </div>
+      </div>
+      <div class="tree-detail" id="upgradeDetail" aria-live="polite"></div>
     </div>
   </div>
 
@@ -532,7 +560,7 @@
       <div class="help-body">
         <section>
           <h3>终局</h3>
-          <p>让疫病传遍人界（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻打天庭、侵入地府，或留驻人界就此收场（「人界独尊」）。若在同一刻病亡已达世人两成五以上，则直接达成胜利「全球肃清」。若联合解药推进到 100%、有修士合道镇疫、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。攻打天庭或侵入地府通关时，本局直接以两界终局结算，灵气奖励整体翻倍。</p>
+          <p>让疫病传遍人界（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻打天庭、侵入地府，或留驻人界就此收场（「人界独尊」）。若联合解药推进到 100%、有修士合道镇疫、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。攻打天庭或侵入地府通关时，本局直接以两界终局结算，灵气奖励整体翻倍。</p>
         </section>
         <section>
           <h3>开局</h3>
@@ -540,7 +568,7 @@
         </section>
         <section>
           <h3>三系进化</h3>
-          <p>每日新增感染会带来 DNA。点左下「三系进化」或按 <kbd>E</kbd>，用 DNA 解锁传播、症状、能力三系升级：每项都有前置条件与互斥取舍，多数可多次升级。</p>
+          <p>每日新增感染会带来 DNA。点左下「三系进化」或按 <kbd>E</kbd>，在网状技能树中参悟传播、症状、能力三系：每系各有根基节点，根基升至指定等级后才会向支脉解锁后继；节点有前置等级与互斥取舍，多数可多次升级。可拖拽平移、滚轮或双指缩放，点击节点在下方查看详情并解锁。</p>
         </section>
         <section>
           <h3>三属性</h3>
@@ -573,11 +601,11 @@
         </section>
         <section>
           <h3>操作</h3>
-          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>B</kbd> 机缘 · <kbd>C</kbd> 修士 / 仙谱 / 鬼簿 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>M</kbd> 音乐开关 · <kbd>Esc</kbd> 关闭弹层。</p>
+          <p>点地图选地区 · 技能树内可拖拽平移、滚轮/双指缩放 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>B</kbd> 机缘 · <kbd>C</kbd> 修士 / 仙谱 / 鬼簿 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>M</kbd> 音乐开关 · <kbd>Esc</kbd> 关闭弹层。</p>
         </section>
         <section>
           <h3>存档</h3>
-          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演（三界抉择与两界战局均可恢复）。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效，或清除本机存档、设置与灵气。同一难度与种子下，同样的操作会得到同样的结果。</p>
+          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演（三界抉择与两界战局均可恢复）。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效、选择打开面板时是否暂停时间（默认暂停），或清除本机存档、设置与灵气。同一难度与种子下，同样的操作会得到同样的结果。</p>
         </section>
       </div>
     </div>

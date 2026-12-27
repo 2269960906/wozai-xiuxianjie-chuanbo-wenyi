@@ -55,9 +55,15 @@
   var evolveModal = document.getElementById('evolveModal');
   var closeEvolveBtn = document.getElementById('closeEvolve');
   var modalDna = document.getElementById('modalDna');
-  var branchTabsEl = document.getElementById('branchTabs');
-  var branchSub = document.getElementById('branchSub');
-  var upgradeList = document.getElementById('upgradeList');
+  var treeBranchNav = document.getElementById('treeBranchNav');
+  var upgradeTree = document.getElementById('upgradeTree');
+  var upgradeWorld = document.getElementById('upgradeWorld');
+  var upgradeEdges = document.getElementById('upgradeEdges');
+  var upgradeNodes = document.getElementById('upgradeNodes');
+  var upgradeDetail = document.getElementById('upgradeDetail');
+  var evolveZoomIn = document.getElementById('evolveZoomIn');
+  var evolveZoomOut = document.getElementById('evolveZoomOut');
+  var evolveZoomReset = document.getElementById('evolveZoomReset');
   var alertVal = document.getElementById('alertVal');
   var alertBar = document.getElementById('alertBar');
   var alertMark = document.getElementById('alertMark');
@@ -259,8 +265,9 @@
   var daysPerSecondAt1x = 2;
   var accumulator = 0;
   var lastTs = 0;
-  var activeBranch = 'spread';
+  var selectedUpgradeId = null;
   var prevSpeedBeforeModal = 0;
+  var modalPausedTime = false;
   var justBoughtId = null;
   var lastNewsKey = '';
   var lastEventKey = '';
@@ -1573,6 +1580,7 @@
     omenQueue = [];
     omenPrevSpeed = 0;
     prevSpeedBeforeModal = 0;
+    modalPausedTime = false;
     var meta = window.Engine.ENDINGS[state.ending];
     if (!meta) return;
     endingModal.classList.toggle('won', meta.status === 'won');
@@ -1692,6 +1700,10 @@
     if (!keepSaveOpen) saveModal.hidden = true;
     saveText.value = '';
     prevSpeedBeforeModal = 0;
+    modalPausedTime = false;
+    resetTreePointerState();
+    suppressTreeClick = false;
+    selectedUpgradeId = null;
     endingShown = false;
     selectedId = null;
     renderer.setSelected(null);
@@ -1746,10 +1758,32 @@
     updateSavePanel();
   }
 
+  function panelsPauseTime() {
+    return prefs.pauseOnPanels !== false;
+  }
+
+  function pauseForPanel() {
+    if (panelsPauseTime()) {
+      prevSpeedBeforeModal = speed;
+      modalPausedTime = true;
+      setSpeed(0);
+    } else {
+      modalPausedTime = false;
+      prevSpeedBeforeModal = 0;
+    }
+  }
+
+  function resumeAfterPanel() {
+    if (!modalPausedTime) return;
+    modalPausedTime = false;
+    var resume = prevSpeedBeforeModal || 0;
+    prevSpeedBeforeModal = 0;
+    setSpeed(resume);
+  }
+
   function openSaveModal() {
     if (!helpModal.hidden || !cultivatorsModal.hidden) return;
-    prevSpeedBeforeModal = speed;
-    setSpeed(0);
+    pauseForPanel();
     saveMsg('');
     disarmNewGame();
     updateSavePanel();
@@ -1758,21 +1792,18 @@
 
   function closeSaveModal() {
     saveModal.hidden = true;
-    setSpeed(prevSpeedBeforeModal || 0);
-    prevSpeedBeforeModal = 0;
+    resumeAfterPanel();
   }
 
   function openHelpModal() {
     if (!saveModal.hidden || !cultivatorsModal.hidden) return;
-    prevSpeedBeforeModal = speed;
-    setSpeed(0);
+    pauseForPanel();
     helpModal.hidden = false;
   }
 
   function closeHelpModal() {
     helpModal.hidden = true;
-    setSpeed(prevSpeedBeforeModal || 0);
-    prevSpeedBeforeModal = 0;
+    resumeAfterPanel();
   }
 
   // ---- §5.8A3 修士境界面板 / 化神异象层 ----
@@ -1891,8 +1922,7 @@
 
   function openCultivatorsModal() {
     if (!helpModal.hidden || !saveModal.hidden || !evolveModal.hidden) return;
-    prevSpeedBeforeModal = speed;
-    setSpeed(0);
+    pauseForPanel();
     var titleEl = document.getElementById('cultivatorsTitle');
     if (titleEl) titleEl.textContent = state.phase === 'heaven' ? '仙谱' : state.phase === 'underworld' ? '鬼簿' : '修士境界';
     renderCultivators();
@@ -1901,8 +1931,7 @@
 
   function closeCultivatorsModal() {
     cultivatorsModal.hidden = true;
-    setSpeed(prevSpeedBeforeModal || 0);
-    prevSpeedBeforeModal = 0;
+    resumeAfterPanel();
   }
 
   function isReducedMotion() {
@@ -2422,8 +2451,7 @@
       return;
     }
     if (!boonsModal.hidden) return;
-    prevSpeedBeforeModal = speed;
-    setSpeed(0);
+    pauseForPanel();
     renderBoonsModal();
     boonsModal.hidden = false;
   }
@@ -2431,16 +2459,18 @@
   function closeBoonsModal() {
     boonsModal.hidden = true;
     if (!boonLayer.hidden) return;
-    setSpeed(prevSpeedBeforeModal || 0);
-    prevSpeedBeforeModal = 0;
+    resumeAfterPanel();
   }
 
   boonsBody.addEventListener('click', function (e) {
     var pend = e.target.closest('button[data-boon-pending]');
     if (pend) {
       if (state.boonOffer) {
+        var pendingPrev = modalPausedTime ? (prevSpeedBeforeModal || 0) : speed;
+        modalPausedTime = false;
+        prevSpeedBeforeModal = 0;
         boonsModal.hidden = true;
-        showBoonOffer(prevSpeedBeforeModal || 0);
+        showBoonOffer(pendingPrev);
       }
       return;
     }
@@ -2482,6 +2512,7 @@
   var noticeTitleEl = document.getElementById('noticeTitle');
   var noticeTextEl = document.getElementById('noticeText');
   var reduceMotionChk = document.getElementById('reduceMotionChk');
+  var pauseOnPanelChk = document.getElementById('pauseOnPanelChk');
   var PREFS_KEY = 'pandemic-web-prefs';
   var NAME_IDEAS = ['黑风疫', '赤雾瘴', '白骨晦', '幽息蛊', '蚀仙尘', '六垢腐', '阴火疴', '道殇瘟'];
   var DIFF_NOTES = { easy: '疫路顺风', normal: '世事均衡', hard: '天网恢恢' };
@@ -2498,6 +2529,7 @@
   var prefs = readPrefs();
   if (prefs.reduceMotion) document.body.classList.add('reduce-motion');
   reduceMotionChk.checked = !!prefs.reduceMotion;
+  pauseOnPanelChk.checked = prefs.pauseOnPanels !== false;
 
   // ---- 音频层（src/audio.js 程序化合成，首次交互解锁，M 键或顶栏「音」开关）----
   var FX = window.AudioFX || {
@@ -2875,6 +2907,11 @@
     document.body.classList.toggle('reduce-motion', reduceMotionChk.checked);
     menuSettingsMsg.textContent = '设置已保存。';
   });
+  pauseOnPanelChk.addEventListener('change', function () {
+    prefs.pauseOnPanels = pauseOnPanelChk.checked;
+    writePrefs(prefs);
+    menuSettingsMsg.textContent = '设置已保存。';
+  });
   document.getElementById('clearDataBtn').addEventListener('click', function () {
     var btn = document.getElementById('clearDataBtn');
     if (!clearArmed) { clearArmed = true; btn.textContent = '再点一次确认清除'; return; }
@@ -2885,6 +2922,7 @@
     metaRecord = META.sanitize(null);
     prefs = {};
     reduceMotionChk.checked = false;
+    pauseOnPanelChk.checked = true;
     document.body.classList.remove('reduce-motion');
     var fresh = window.Engine.createGame({ seed: makeSeed(), difficulty: 'normal', meta: metaRecord });
     game.loadState(fresh.exportSave());
@@ -2934,147 +2972,573 @@
     return parts.join(' · ');
   }
 
-  function branchHasAffordable(branchId) {
-    for (var u = 0; u < UPG.UPGRADES.length; u++) {
-      var upg = UPG.UPGRADES[u];
-      if (upg.branch !== branchId) continue;
-      if (game.canBuyUpgrade(upg.id).ok) return true;
-    }
-    return false;
+  // ---- 三系合一网状技能树（SVG 连线 + 节点图，可拖拽平移与缩放） ----
+  var TREE_W = 1240;
+  var TREE_H = 600;
+  var TREE_NODE_W = 96;
+  var TREE_NODE_H = 58;
+  var TREE_BRANCH_X = { spread: 210, symptom: 622, ability: 1034 };
+  var TREE_SEPS = [416, 828];
+  var TREE_POS = {
+    zhangqi: { x: 210, y: 76 }, wuyuan: { x: 108, y: 180 }, yidao: { x: 210, y: 180 }, guchong: { x: 312, y: 180 },
+    hansui: { x: 57, y: 284 }, shizhang: { x: 159, y: 284 }, hanba: { x: 261, y: 284 }, lihuo: { x: 363, y: 284 },
+    yiling: { x: 261, y: 388 },
+    xiere: { x: 622, y: 76 }, xuanluo: { x: 469, y: 180 }, wuxiang: { x: 571, y: 180 }, lieyi: { x: 673, y: 180 }, yifen: { x: 775, y: 180 },
+    shigu: { x: 469, y: 284 }, xuesha: { x: 571, y: 284 }, mengyan: { x: 775, y: 284 },
+    yuanpo: { x: 775, y: 388 }, wensha: { x: 673, y: 492 },
+    yijing: { x: 1034, y: 76 }, shiyuan: { x: 932, y: 180 }, yinyang: { x: 1034, y: 180 }, xuanbing: { x: 1136, y: 180 },
+    danlu: { x: 881, y: 284 }, taichu: { x: 983, y: 284 }, fenhun: { x: 1085, y: 284 }, fulu: { x: 1187, y: 284 },
+    huoxin: { x: 1187, y: 388 }
+  };
+  var treeView = { tx: 0, ty: 0, scale: 1 };
+  var treePointers = {};
+  var treeDrag = null;
+  var treePinch = null;
+  var treeMoved = false;
+  var suppressTreeClick = false;
+
+  function treeEsc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  function renderTabs() {
-    var html = '';
+  function treePos(id) {
+    return TREE_POS[id] || { x: TREE_W / 2, y: TREE_H / 2 };
+  }
+
+  function isTreeNarrow() {
+    return window.innerWidth < 700;
+  }
+
+  function upgradeStateInfo(u) {
+    var lvl = game.getUpgradeLevel(u.id);
+    var maxLvl = u.costs.length;
+    var maxed = lvl >= maxLvl;
+    var check = game.canBuyUpgrade(u.id);
+    var nextCost = maxed ? null : u.costs[lvl];
+    var state = 'locked';
+    var stateText = '前置未满';
+    if (maxed) {
+      state = 'maxed';
+      stateText = '已满级';
+    } else if (check.ok) {
+      state = 'available';
+      stateText = (lvl > 0 ? '可升' : '可悟') + ' · ' + nextCost;
+    } else if (check.reason === 'dna') {
+      state = 'ready';
+      stateText = '需 ' + nextCost;
+    } else if (check.reason === 'excluded') {
+      state = 'excluded';
+      stateText = '互斥';
+    }
+    return { lvl: lvl, maxLvl: maxLvl, maxed: maxed, check: check, nextCost: nextCost, state: state, stateText: stateText };
+  }
+
+  function pickDefaultUpgrade() {
+    var best = null;
+    var bestRank = 99;
+    for (var i = 0; i < UPG.UPGRADES.length; i++) {
+      var u = UPG.UPGRADES[i];
+      var info = upgradeStateInfo(u);
+      var rank = 99;
+      if (info.check.ok) rank = 0;
+      else if (info.check.reason === 'dna') rank = 1;
+      else if (info.lvl > 0 && !info.maxed) rank = 2;
+      if (rank < bestRank) { bestRank = rank; best = u.id; }
+      if (bestRank === 0) break;
+    }
+    return best;
+  }
+
+  function pickBranchUpgrade(branchId) {
+    var list = UPG.UPGRADES.filter(function (u) { return u.branch === branchId; });
+    var i, info;
+    for (i = 0; i < list.length; i++) {
+      info = upgradeStateInfo(list[i]);
+      if (info.check.ok) return list[i].id;
+    }
+    for (i = 0; i < list.length; i++) {
+      info = upgradeStateInfo(list[i]);
+      if (info.lvl > 0 && !info.maxed) return list[i].id;
+    }
+    for (i = 0; i < list.length; i++) {
+      info = upgradeStateInfo(list[i]);
+      if (!info.maxed && info.check.reason === 'dna') return list[i].id;
+    }
+    for (i = 0; i < list.length; i++) {
+      if (!list[i].requires) return list[i].id;
+    }
+    return list.length ? list[0].id : null;
+  }
+
+  function updateBranchNav() {
+    var cur = selectedUpgradeId && UPG.byId[selectedUpgradeId] ? UPG.byId[selectedUpgradeId].branch : '';
+    var btns = treeBranchNav.querySelectorAll('button[data-tree-branch]');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-tree-branch') === cur;
+      btns[i].classList.toggle('active', on);
+      btns[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+
+  function treeEdgePath(fromId, toId) {
+    var p = treePos(fromId);
+    var c = treePos(toId);
+    var x1 = p.x;
+    var y1 = p.y + TREE_NODE_H;
+    var x2 = c.x;
+    var y2 = c.y;
+    var my = (y1 + y2) / 2;
+    return 'M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + my + ', ' + x2 + ' ' + my + ', ' + x2 + ' ' + y2;
+  }
+
+  function renderUpgradeTree(justBought) {
+    if (justBought) justBoughtId = justBought;
+    if (!selectedUpgradeId || !UPG.byId[selectedUpgradeId]) selectedUpgradeId = pickDefaultUpgrade();
+    modalDna.textContent = Math.floor(state.dna).toLocaleString('zh-CN');
+
+    var nodesHtml = '';
+    for (var sp = 0; sp < TREE_SEPS.length; sp++) {
+      nodesHtml += '<span class="tree-col-sep" style="left:' + TREE_SEPS[sp] + 'px" aria-hidden="true"></span>';
+    }
     for (var b = 0; b < UPG.BRANCHES.length; b++) {
       var br = UPG.BRANCHES[b];
-      var active = br.id === activeBranch;
-      html += '<button type="button" role="tab" data-branch="' + br.id + '" class="' + (active ? 'active' : '') + '" aria-selected="' + active + '">' +
-              '<span class="branch-ico" aria-hidden="true">' + (BRANCH_ICONS[br.id] || '') + '</span>' +
-              br.name + (branchHasAffordable(br.id) ? '<span class="tab-dot"></span>' : '') + '</button>';
+      var totalCount = 0;
+      var ownedCount = 0;
+      for (var ci = 0; ci < UPG.UPGRADES.length; ci++) {
+        var cu = UPG.UPGRADES[ci];
+        if (cu.branch !== br.id) continue;
+        totalCount++;
+        if (game.getUpgradeLevel(cu.id) > 0) ownedCount++;
+      }
+      nodesHtml += '<div class="tree-branch-label" data-branch="' + br.id + '" style="left:' + TREE_BRANCH_X[br.id] + 'px" aria-hidden="true">' +
+        '<span class="tbl-ico">' + (BRANCH_ICONS[br.id] || '') + '</span>' +
+        '<span class="tbl-name">' + br.name + '</span>' +
+        '<span class="tbl-count">' + ownedCount + '/' + totalCount + '</span>' +
+      '</div>';
     }
-    branchTabsEl.innerHTML = html;
-    var cur = null;
-    for (var i = 0; i < UPG.BRANCHES.length; i++) if (UPG.BRANCHES[i].id === activeBranch) cur = UPG.BRANCHES[i];
-    branchSub.textContent = cur ? cur.tagline + ' · 点击解锁，可多次升级' : '';
-  }
 
-  function renderUpgradeList(justBought) {
-    if (justBought) justBoughtId = justBought;
-    upgradeList.style.setProperty('--branch-color', BRANCH_COLORS[activeBranch] || '#5E7F5A');
-    upgradeList.setAttribute('data-branch', activeBranch);
-    modalDna.textContent = Math.floor(state.dna).toLocaleString('zh-CN');
-    var list = UPG.UPGRADES.filter(function (u) { return u.branch === activeBranch; });
-    list.sort(function (a, b) { return a.tier - b.tier; });
+    var edgesHtml = '';
+    for (var ei = 0; ei < UPG.UPGRADES.length; ei++) {
+      var eu = UPG.UPGRADES[ei];
+      if (!eu.requires) continue;
+      for (var rid in eu.requires) {
+        if (!Object.prototype.hasOwnProperty.call(eu.requires, rid)) continue;
+        var reqLv = eu.requires[rid];
+        var haveLv = game.getUpgradeLevel(rid);
+        var targetLv = game.getUpgradeLevel(eu.id);
+        var es = haveLv < reqLv ? 'locked' : (targetLv > 0 ? 'owned' : 'open');
+        edgesHtml += '<path class="tree-edge" data-from="' + rid + '" data-to="' + eu.id + '" data-need="' + reqLv + '" data-branch="' + eu.branch + '" data-state="' + es + '" d="' + treeEdgePath(rid, eu.id) + '"/>';
+      }
+    }
+    upgradeEdges.innerHTML = edgesHtml;
 
-    var html = '';
-    for (var i = 0; i < list.length; i++) {
-      var u = list[i];
-      var lvl = game.getUpgradeLevel(u.id);
-      var maxLvl = u.costs.length;
-      var maxed = lvl >= maxLvl;
-      var check = game.canBuyUpgrade(u.id);
-      var nextCost = maxed ? null : u.costs[lvl];
-
-      var cardClass = 'upgrade-card';
-      if (lvl > 0) cardClass += ' owned';
-      if (!check.ok && (check.reason === 'requires' || check.reason === 'excluded')) cardClass += ' locked';
-      if (justBoughtId === u.id) cardClass += ' just-bought';
-
+    for (var ni = 0; ni < UPG.UPGRADES.length; ni++) {
+      var node = UPG.UPGRADES[ni];
+      var pos = treePos(node.id);
+      var info = upgradeStateInfo(node);
+      var cls = 'tree-node';
+      if (justBoughtId === node.id) cls += ' just-bought';
+      if (selectedUpgradeId === node.id) cls += ' selected';
       var pips = '';
-      for (var l = 0; l < maxLvl; l++) pips += '<span class="pip' + (l < lvl ? ' on' : '') + '"></span>';
-
-      var metaParts = ['<span>效果：' + effectText(u.effects) + '</span>'];
-      if (u.requires) {
-        var reqs = [];
-        for (var rid in u.requires) {
-          var rU = UPG.byId[rid];
-          var okReq = game.getUpgradeLevel(rid) >= u.requires[rid];
-          reqs.push('<span class="' + (okReq ? '' : 'warn') + '">' + (rU ? rU.name : rid) + ' Lv.' + u.requires[rid] + '</span>');
-        }
-        metaParts.push('<span>前置：' + reqs.join('、') + '</span>');
-      }
-      if (u.excludes) {
-        var excNames = u.excludes.map(function (eid) { return UPG.byId[eid] ? UPG.byId[eid].name : eid; });
-        metaParts.push('<span>互斥：' + excNames.join('、') + '</span>');
-      }
-
-      var btnLabel = '解锁';
-      var btnDisabled = false;
-      var btnExtra = '';
-      var costClass = 'cost-badge';
-      if (maxed) {
-        btnLabel = '已满级';
-        btnDisabled = true;
-        btnExtra = ' maxed';
-      } else if (check.ok) {
-        btnLabel = '解锁 Lv.' + (lvl + 1);
-      } else {
-        btnDisabled = true;
-        if (check.reason === 'dna') {
-          btnLabel = 'DNA 不足';
-          costClass += ' short';
-        } else if (check.reason === 'requires') {
-          btnLabel = '未解锁';
-        } else if (check.reason === 'excluded') {
-          btnLabel = '互斥';
-        } else {
-          btnLabel = '不可用';
-        }
-      }
-
-      html += '<div class="' + cardClass + '">';
-      html += '<span class="upgrade-icon" aria-hidden="true">' + (SEAL_GLYPHS[u.id] || u.name.charAt(0)) + '</span>';
-      html += '<div class="upgrade-info">';
-      html += '<div class="upgrade-top"><span class="upgrade-name">' + u.name + '</span>' +
-              '<span class="tier-badge">T' + u.tier + '</span>' +
-              '<span class="lvl-pips">' + pips + '</span></div>';
-      html += '<div class="upgrade-desc">' + u.desc + '</div>';
-      html += '<div class="upgrade-meta">' + metaParts.join('') + '</div>';
-      html += '</div>';
-      html += '<div class="upgrade-side">';
-      if (!maxed) html += '<span class="' + costClass + '">DNA ' + nextCost + '</span>';
-      html += '<button type="button" class="buy-btn' + btnExtra + '" data-upgrade="' + u.id + '"' + (btnDisabled ? ' disabled' : '') + '>' + btnLabel + '</button>';
-      html += '</div></div>';
+      for (var pl = 0; pl < info.maxLvl; pl++) pips += '<span class="tn-pip' + (pl < info.lvl ? ' on' : '') + '"></span>';
+      var aria = node.name + '，' + node.tier + ' 阶，等级 ' + info.lvl + '/' + info.maxLvl + '，' + info.stateText;
+      nodesHtml += '<button type="button" class="' + cls + '" data-upgrade="' + node.id + '" data-branch="' + node.branch + '" data-state="' + info.state + '" data-owned="' + (info.lvl > 0 ? 'true' : 'false') + '" style="left:' + (pos.x - TREE_NODE_W / 2) + 'px;top:' + pos.y + 'px" title="' + treeEsc(node.name + '：' + node.desc) + '" aria-label="' + treeEsc(aria) + '">' +
+        '<span class="tn-seal" aria-hidden="true">' + (SEAL_GLYPHS[node.id] || node.name.charAt(0)) + '</span>' +
+        '<span class="tn-main">' +
+          '<span class="tn-name">' + node.name + '</span>' +
+          '<span class="tn-pips">' + pips + '<span class="tn-lvl">' + info.lvl + '/' + info.maxLvl + '</span></span>' +
+          '<span class="tn-state">' + info.stateText + '</span>' +
+        '</span>' +
+      '</button>';
     }
-    upgradeList.innerHTML = html;
+    upgradeNodes.innerHTML = nodesHtml;
     justBoughtId = null;
+    renderUpgradeDetail();
+    updateBranchNav();
   }
 
-  branchTabsEl.addEventListener('click', function (e) {
-    var btn = e.target.closest('button[data-branch]');
-    if (!btn) return;
-    activeBranch = btn.getAttribute('data-branch');
-    renderTabs();
-    renderUpgradeList();
-  });
+  function renderUpgradeDetail() {
+    if (!selectedUpgradeId || !UPG.byId[selectedUpgradeId]) {
+      upgradeDetail.innerHTML = '<div class="ud-empty">点击图中节点查看详情；基础节点升至指定等级后，会向支脉解锁后继节点。</div>';
+      return;
+    }
+    var u = UPG.byId[selectedUpgradeId];
+    var info = upgradeStateInfo(u);
+    var branch = null;
+    for (var b = 0; b < UPG.BRANCHES.length; b++) {
+      if (UPG.BRANCHES[b].id === u.branch) branch = UPG.BRANCHES[b];
+    }
+    var bc = BRANCH_COLORS[u.branch] || '#5E7F5A';
 
-  upgradeList.addEventListener('click', function (e) {
-    var btn = e.target.closest('button[data-upgrade]');
-    if (!btn) return;
-    var id = btn.getAttribute('data-upgrade');
+    var reqHtml = '';
+    if (u.requires) {
+      for (var rid in u.requires) {
+        if (!Object.prototype.hasOwnProperty.call(u.requires, rid)) continue;
+        var ru = UPG.byId[rid];
+        var okReq = game.getUpgradeLevel(rid) >= u.requires[rid];
+        reqHtml += '<span class="ud-chip ' + (okReq ? 'ok' : 'warn') + '">' + (ru ? ru.name : rid) + ' Lv.' + u.requires[rid] + '</span>';
+      }
+    } else {
+      reqHtml = '<span class="ud-chip ok">根基节点 · 无前置</span>';
+    }
+    var excHtml = '';
+    if (u.excludes) {
+      for (var ex = 0; ex < u.excludes.length; ex++) {
+        var eu = UPG.byId[u.excludes[ex]];
+        excHtml += '<span class="ud-chip exc">与「' + (eu ? eu.name : u.excludes[ex]) + '」互斥</span>';
+      }
+    }
+
+    var buyLabel = '不可用';
+    var btnDisabled = true;
+    var costHtml = '';
+    if (info.maxed) {
+      buyLabel = '已满级';
+      costHtml = '<span class="ud-cost maxed">已满级</span>';
+    } else {
+      costHtml = '<span class="ud-cost' + (info.check.reason === 'dna' ? ' short' : '') + '">DNA ' + info.nextCost + '</span>';
+      if (info.check.ok) {
+        buyLabel = info.lvl > 0 ? '升至 Lv.' + (info.lvl + 1) : '解锁 Lv.1';
+        btnDisabled = false;
+      } else if (info.check.reason === 'dna') {
+        buyLabel = 'DNA 不足';
+      } else if (info.check.reason === 'requires') {
+        buyLabel = '前置未满';
+      } else if (info.check.reason === 'excluded') {
+        buyLabel = '互斥';
+      }
+    }
+    var statusText;
+    if (info.maxed) statusText = '此节点已修至圆满。';
+    else if (info.check.ok) statusText = info.lvl > 0 ? '已悟 ' + info.lvl + ' 级，可继续参悟下一级。' : '条件已满足，可立即参悟。';
+    else statusText = info.check.message || '当前不可参悟。';
+
+    upgradeDetail.innerHTML =
+      '<div class="ud-top">' +
+        '<span class="ud-seal" data-branch="' + u.branch + '" aria-hidden="true">' + (SEAL_GLYPHS[u.id] || u.name.charAt(0)) + '</span>' +
+        '<div class="ud-title">' +
+          '<div class="ud-name-row"><b>' + u.name + '</b><span class="tier-badge">T' + u.tier + '</span><span class="ud-branch" style="color:' + bc + '">' + (branch ? branch.name : '') + '系</span><span class="ud-lvl">Lv.' + info.lvl + '/' + info.maxLvl + '</span></div>' +
+          '<div class="ud-effect">每级效果：' + treeEsc(effectText(u.effects)) + '</div>' +
+        '</div>' +
+        '<div class="ud-action">' + costHtml + '<button type="button" class="buy-btn" id="upgradeBuyBtn" data-buy-upgrade="' + u.id + '"' + (btnDisabled ? ' disabled' : '') + '>' + buyLabel + '</button></div>' +
+      '</div>' +
+      '<p class="ud-desc">' + treeEsc(u.desc) + '</p>' +
+      '<div class="ud-meta">' +
+        '<div class="ud-req"><span class="ud-label">前置</span>' + reqHtml + '</div>' +
+        (excHtml ? '<div class="ud-req"><span class="ud-label">互斥</span>' + excHtml + '</div>' : '') +
+        '<div class="ud-status' + (info.check.ok ? ' ok' : (info.check.reason === 'requires' || info.check.reason === 'excluded' ? ' warn' : '')) + '">' + treeEsc(statusText) + '</div>' +
+      '</div>';
+  }
+
+  function refreshUpgradeTreeLive() {
+    if (evolveModal.hidden) return;
+    modalDna.textContent = Math.floor(state.dna).toLocaleString('zh-CN');
+    var nodes = upgradeNodes.querySelectorAll('.tree-node');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var id = el.getAttribute('data-upgrade');
+      var u = UPG.byId[id];
+      if (!u) continue;
+      var info = upgradeStateInfo(u);
+      el.setAttribute('data-state', info.state);
+      el.setAttribute('data-owned', info.lvl > 0 ? 'true' : 'false');
+      var stEl = el.querySelector('.tn-state');
+      if (stEl) stEl.textContent = info.stateText;
+      el.setAttribute('aria-label', u.name + '，' + u.tier + ' 阶，等级 ' + info.lvl + '/' + info.maxLvl + '，' + info.stateText);
+    }
+    if (!selectedUpgradeId || !UPG.byId[selectedUpgradeId]) return;
+    var su = UPG.byId[selectedUpgradeId];
+    var sinfo = upgradeStateInfo(su);
+    var buyBtn = document.getElementById('upgradeBuyBtn');
+    var costEl = upgradeDetail.querySelector('.ud-cost');
+    var statusEl = upgradeDetail.querySelector('.ud-status');
+    if (costEl) {
+      costEl.classList.toggle('short', !sinfo.maxed && sinfo.check.reason === 'dna');
+      costEl.classList.toggle('maxed', sinfo.maxed);
+      costEl.textContent = sinfo.maxed ? '已满级' : ('DNA ' + sinfo.nextCost);
+    }
+    if (buyBtn) {
+      var lbl = '不可用';
+      var dis = true;
+      if (sinfo.maxed) lbl = '已满级';
+      else if (sinfo.check.ok) {
+        lbl = sinfo.lvl > 0 ? '升至 Lv.' + (sinfo.lvl + 1) : '解锁 Lv.1';
+        dis = false;
+      } else if (sinfo.check.reason === 'dna') lbl = 'DNA 不足';
+      else if (sinfo.check.reason === 'requires') lbl = '前置未满';
+      else if (sinfo.check.reason === 'excluded') lbl = '互斥';
+      buyBtn.disabled = dis;
+      buyBtn.textContent = lbl;
+    }
+    if (statusEl) {
+      var stxt;
+      if (sinfo.maxed) stxt = '此节点已修至圆满。';
+      else if (sinfo.check.ok) stxt = sinfo.lvl > 0 ? '已悟 ' + sinfo.lvl + ' 级，可继续参悟下一级。' : '条件已满足，可立即参悟。';
+      else stxt = sinfo.check.message || '当前不可参悟。';
+      statusEl.textContent = stxt;
+      statusEl.classList.toggle('ok', !!sinfo.check.ok);
+      statusEl.classList.toggle('warn', !sinfo.check.ok && (sinfo.check.reason === 'requires' || sinfo.check.reason === 'excluded'));
+    }
+  }
+
+  function treeViewportSize() {
+    var r = upgradeTree.getBoundingClientRect();
+    return { w: r.width, h: r.height };
+  }
+
+  function applyTreeView() {
+    upgradeWorld.style.transform = 'translate(' + treeView.tx.toFixed(2) + 'px,' + treeView.ty.toFixed(2) + 'px) scale(' + treeView.scale.toFixed(4) + ')';
+  }
+
+  function clampTreeScale(s) {
+    return Math.max(0.32, Math.min(1.8, s));
+  }
+
+  function fitTreeView() {
+    var size = treeViewportSize();
+    if (!size.w || !size.h) return;
+    if (isTreeNarrow()) {
+      var branch = (selectedUpgradeId && UPG.byId[selectedUpgradeId]) ? UPG.byId[selectedUpgradeId].branch : 'symptom';
+      treeView.scale = 0.86;
+      treeView.tx = size.w / 2 - TREE_BRANCH_X[branch] * treeView.scale;
+      treeView.ty = 0;
+    } else {
+      treeView.scale = clampTreeScale(Math.min(1, (size.w - 8) / TREE_W, (size.h - 8) / TREE_H));
+      treeView.tx = (size.w - TREE_W * treeView.scale) / 2;
+      treeView.ty = (size.h - TREE_H * treeView.scale) / 2;
+    }
+    applyTreeView();
+  }
+
+  function zoomTreeAt(factor, cx, cy) {
+    var old = treeView.scale;
+    var ns = clampTreeScale(old * factor);
+    if (ns === old) return;
+    var wx = (cx - treeView.tx) / old;
+    var wy = (cy - treeView.ty) / old;
+    treeView.scale = ns;
+    treeView.tx = cx - wx * ns;
+    treeView.ty = cy - wy * ns;
+    applyTreeView();
+  }
+
+  function zoomTreeCenter(factor) {
+    var size = treeViewportSize();
+    zoomTreeAt(factor, size.w / 2, size.h / 2);
+  }
+
+  function centerOnBranch(branchId) {
+    var size = treeViewportSize();
+    if (!size.w) return;
+    var narrow = isTreeNarrow();
+    var s = treeView.scale;
+    if (narrow && s < 0.7) s = 0.86;
+    if (!narrow && TREE_W * s <= size.w + 2) return;
+    var cx = TREE_BRANCH_X[branchId] || (TREE_W / 2);
+    treeView.scale = s;
+    treeView.tx = size.w / 2 - cx * s;
+    treeView.ty = narrow ? 0 : Math.max(0, (size.h - TREE_H * s) / 2);
+    applyTreeView();
+  }
+
+  function resetTreePointerState() {
+    treePointers = {};
+    treeDrag = null;
+    treePinch = null;
+    treeMoved = false;
+  }
+
+  function beginTreePinch() {
+    var ids = Object.keys(treePointers);
+    if (ids.length < 2) { treePinch = null; return; }
+    var a = treePointers[ids[0]];
+    var b = treePointers[ids[1]];
+    var rect = upgradeTree.getBoundingClientRect();
+    var mx = (a.x + b.x) / 2 - rect.left;
+    var my = (a.y + b.y) / 2 - rect.top;
+    treePinch = {
+      dist: Math.hypot(b.x - a.x, b.y - a.y) || 1,
+      scale: treeView.scale,
+      tx: treeView.tx,
+      ty: treeView.ty,
+      mx: mx,
+      my: my
+    };
+  }
+
+  function selectUpgrade(id) {
+    if (!UPG.byId[id]) return;
+    selectedUpgradeId = id;
+    var nodes = upgradeNodes.querySelectorAll('.tree-node');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].classList.toggle('selected', nodes[i].getAttribute('data-upgrade') === id);
+    }
+    updateBranchNav();
+    renderUpgradeDetail();
+  }
+
+  function buySelectedUpgrade(id) {
+    if (!id) return;
     var res = game.buyUpgrade(id);
-    if (!res.ok) { FX.sfx('deny'); return; }
+    if (!res.ok) {
+      FX.sfx('deny');
+      refreshUpgradeTreeLive();
+      return;
+    }
     FX.sfx('buy');
     writeAutosave();
     updateStats();
     if (isRealmPhase()) renderRealm(); else renderer.render();
-    renderTabs();
-    renderUpgradeList(id);
+    renderUpgradeTree(id);
     renderInfoPanel();
+  }
+
+  upgradeTree.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var r = upgradeTree.getBoundingClientRect();
+    var factor = Math.exp(-e.deltaY * 0.0015);
+    zoomTreeAt(factor, e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  upgradeTree.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var had = Object.keys(treePointers).length;
+    treePointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    if (had === 0) {
+      treeMoved = false;
+      treeDrag = { id: e.pointerId, startX: e.clientX, startY: e.clientY, tx: treeView.tx, ty: treeView.ty };
+    } else if (Object.keys(treePointers).length === 2) {
+      treeMoved = true;
+      treeDrag = null;
+      beginTreePinch();
+      if (e.cancelable) e.preventDefault();
+    }
   });
 
+  window.addEventListener('pointermove', function (e) {
+    if (!treePointers[e.pointerId]) return;
+    treePointers[e.pointerId].x = e.clientX;
+    treePointers[e.pointerId].y = e.clientY;
+    if (treePinch) {
+      var ids = Object.keys(treePointers);
+      if (ids.length < 2) return;
+      var a = treePointers[ids[0]];
+      var b = treePointers[ids[1]];
+      var dist = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      var rect = upgradeTree.getBoundingClientRect();
+      var midX = (a.x + b.x) / 2 - rect.left;
+      var midY = (a.y + b.y) / 2 - rect.top;
+      var ns = clampTreeScale(treePinch.scale * (dist / treePinch.dist));
+      var wx = (treePinch.mx - treePinch.tx) / treePinch.scale;
+      var wy = (treePinch.my - treePinch.ty) / treePinch.scale;
+      treeView.scale = ns;
+      treeView.tx = midX - wx * ns;
+      treeView.ty = midY - wy * ns;
+      applyTreeView();
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    if (!treeDrag || treeDrag.id !== e.pointerId) return;
+    var dx = e.clientX - treeDrag.startX;
+    var dy = e.clientY - treeDrag.startY;
+    if (!treeMoved && Math.hypot(dx, dy) > 5) treeMoved = true;
+    if (treeMoved) {
+      treeView.tx = treeDrag.tx + dx;
+      treeView.ty = treeDrag.ty + dy;
+      applyTreeView();
+      if (e.cancelable) e.preventDefault();
+    }
+  }, { passive: false });
+
+  function endTreePointer(e) {
+    if (!treePointers[e.pointerId]) return;
+    delete treePointers[e.pointerId];
+    var ids = Object.keys(treePointers);
+    if (treePinch) {
+      treePinch = null;
+      if (ids.length >= 2) {
+        beginTreePinch();
+        return;
+      }
+      if (ids.length === 1) {
+        var p = treePointers[ids[0]];
+        treeDrag = { id: ids[0], startX: p.x, startY: p.y, tx: treeView.tx, ty: treeView.ty };
+        treeMoved = true;
+        return;
+      }
+      treeDrag = null;
+      treeMoved = false;
+      suppressTreeClick = true;
+      setTimeout(function () { suppressTreeClick = false; }, 80);
+      return;
+    }
+    if (treeDrag && treeDrag.id === e.pointerId) {
+      var moved = treeMoved;
+      treeDrag = null;
+      treeMoved = false;
+      if (moved) {
+        suppressTreeClick = true;
+        setTimeout(function () { suppressTreeClick = false; }, 80);
+      }
+    }
+  }
+  window.addEventListener('pointerup', endTreePointer);
+  window.addEventListener('pointercancel', endTreePointer);
+
+  upgradeTree.addEventListener('click', function (e) {
+    if (suppressTreeClick) {
+      suppressTreeClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    var node = e.target.closest('.tree-node[data-upgrade]');
+    if (!node) return;
+    selectUpgrade(node.getAttribute('data-upgrade'));
+  }, true);
+
+  upgradeDetail.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-buy-upgrade]');
+    if (!btn || btn.disabled) return;
+    buySelectedUpgrade(btn.getAttribute('data-buy-upgrade'));
+  });
+
+  treeBranchNav.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-tree-branch]');
+    if (!btn) return;
+    var branch = btn.getAttribute('data-tree-branch');
+    var cur = selectedUpgradeId && UPG.byId[selectedUpgradeId] ? UPG.byId[selectedUpgradeId].branch : null;
+    if (cur !== branch) {
+      var pick = pickBranchUpgrade(branch);
+      if (pick) {
+        selectedUpgradeId = pick;
+        renderUpgradeTree();
+      }
+    }
+    centerOnBranch(branch);
+  });
+
+  evolveZoomIn.addEventListener('click', function () { zoomTreeCenter(1.18); });
+  evolveZoomOut.addEventListener('click', function () { zoomTreeCenter(1 / 1.18); });
+  evolveZoomReset.addEventListener('click', function () { fitTreeView(); });
+
   function openEvolve() {
-    prevSpeedBeforeModal = speed;
-    setSpeed(0);
+    if (!evolveModal.hidden) return;
+    pauseForPanel();
+    resetTreePointerState();
+    suppressTreeClick = false;
+    if (!selectedUpgradeId || !UPG.byId[selectedUpgradeId]) selectedUpgradeId = pickDefaultUpgrade();
     evolveModal.hidden = false;
-    renderTabs();
-    renderUpgradeList();
+    renderUpgradeTree();
+    fitTreeView();
   }
 
   function closeEvolve() {
+    if (evolveModal.hidden) return;
+    resetTreePointerState();
+    suppressTreeClick = false;
     evolveModal.hidden = true;
-    setSpeed(prevSpeedBeforeModal || 0);
-    prevSpeedBeforeModal = 0;
+    resumeAfterPanel();
   }
 
   openEvolveBtn.addEventListener('click', openEvolve);
@@ -3241,6 +3705,8 @@
         updateEventToast();
         if (isRealmPhase()) renderRealm(ts); else renderer.render();
         renderInfoPanel();
+        if (!evolveModal.hidden) refreshUpgradeTreeLive();
+        if (!cultivatorsModal.hidden) renderCultivators();
         var newOmens = state.omens.slice(lastOmenCount);
         lastOmenCount = state.omens.length;
         if (state.status !== 'playing') {
@@ -3254,6 +3720,11 @@
             showEnding();
           }
         } else if (state.phase === 'choice') {
+          if (!evolveModal.hidden) closeEvolve();
+          if (!saveModal.hidden) closeSaveModal();
+          if (!helpModal.hidden) closeHelpModal();
+          if (!cultivatorsModal.hidden) closeCultivatorsModal();
+          if (!boonsModal.hidden) closeBoonsModal();
           setSpeed(0);
           hideOmenLayer();
           omenQueue = [];
