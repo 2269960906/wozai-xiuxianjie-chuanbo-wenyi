@@ -146,6 +146,7 @@ body { overflow: hidden; }
 }
 .top-btn:hover { color: var(--text); background: rgba(28, 25, 21, 0.06); }
 .top-btn:active { background: var(--green-tint); color: var(--green-dark); }
+.top-btn.off { opacity: 0.45; text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .brand h1 {
   margin: 0;
   font-size: 20px;
@@ -987,7 +988,7 @@ kbd {
   .brand .pathogen-chip { max-width: 7.2em; padding: 0 6px; font-size: 10px; }
   .topbar { gap: 4px; flex-wrap: wrap; row-gap: 4px; }
   .top-right { display: contents; }
-  .top-actions { order: 2; padding: 2px; gap: 2px; }
+  .top-actions { order: 2; padding: 2px; gap: 2px; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; }
   .top-btn { min-width: 34px; height: 26px; padding: 0 6px; font-size: 11px; }
   .timebox { order: 3; flex: 1 1 100%; justify-content: space-between; gap: 5px; }
   .day-chip { padding: 3px 7px; }
