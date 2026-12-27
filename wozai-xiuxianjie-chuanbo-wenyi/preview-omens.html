@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#E5DCC7">
+  <title>天象异象演示 · 我在修仙界传播瘟疫</title>
+  <link rel="icon" type="image/jpeg" href="assets/pathogen-emblem.jpg">
+  <link rel="stylesheet" href="src/styles.css">
+  <style>
+    #previewMenu { z-index: 120; }
+    #omenLayer { z-index: 200; }
+    #previewMenu .menu-card { width: min(500px, calc(100vw - 32px)); }
+    .preview-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 9px;
+      margin: 16px 0 10px;
+    }
+    .preview-grid .menu-btn {
+      padding: 10px 0;
+      font-size: 16px;
+      letter-spacing: .16em;
+      text-indent: .16em;
+    }
+    .preview-grid .menu-btn.primary { grid-column: 1 / -1; letter-spacing: .3em; text-indent: .3em; }
+    .preview-opts {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin: 8px 0 0;
+      font-family: "LXGW WenKai", serif;
+      font-size: 13.5px;
+      color: var(--body, #3A352C);
+      cursor: pointer;
+      user-select: none;
+    }
+    .preview-opts input { width: 15px; height: 15px; accent-color: var(--btn-primary, #C43628); }
+    .preview-note {
+      margin: 14px 0 0;
+      font-family: "LXGW WenKai", serif;
+      font-size: 12.5px;
+      line-height: 1.9;
+      color: var(--muted, #8C8678);
+    }
+    @media (max-width: 480px) {
+      .preview-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .menu-card { padding: 22px 18px 20px; }
+    }
+  </style>
+</head>
+<body>
+  <section class="menu-layer" id="previewMenu">
+    <div class="menu-card">
+      <img class="menu-emblem" src="assets/pathogen-emblem.jpg" alt="" aria-hidden="true">
+      <p class="menu-kicker">天象异象演示</p>
+      <h2 class="menu-logo small">修士突破 · 异象预览</h2>
+      <div class="preview-grid" role="group" aria-label="选择要预览的境界">
+        <button type="button" class="menu-btn" data-realm="4">元婴</button>
+        <button type="button" class="menu-btn" data-realm="5">化神</button>
+        <button type="button" class="menu-btn" data-realm="6">炼虚</button>
+        <button type="button" class="menu-btn" data-realm="7">合体</button>
+        <button type="button" class="menu-btn" data-realm="8">大乘</button>
+        <button type="button" class="menu-btn" data-realm="9">渡劫</button>
+        <button type="button" class="menu-btn" data-realm="10">合道</button>
+        <button type="button" class="menu-btn primary" id="playAllBtn">依次播放全部七大境界</button>
+      </div>
+      <label class="preview-opts"><input type="checkbox" id="staticToggle">静态版（减少动效）</label>
+      <p class="preview-note">点击境界即可播放，约 3.6 秒后自动返回；播放中点击任意处跳过（连续播放时跳至下一境界）。<br>键盘 <kbd>1</kbd>–<kbd>7</kbd> 对应元婴至合道，<kbd>Esc</kbd> 关闭。此页仅作预览，不改动游戏存档。</p>
+    </div>
+  </section>
+
+  <section class="omen-layer" id="omenLayer" hidden aria-live="assertive">
+    <div class="omen-sky" aria-hidden="true">
+      <i class="omen-ring r1"></i><i class="omen-ring r2"></i><i class="omen-ring r3"></i>
+      <i class="omen-mote m1"></i><i class="omen-mote m2"></i><i class="omen-mote m3"></i><i class="omen-mote m4"></i>
+      <i class="omen-mote m5"></i><i class="omen-mote m6"></i><i class="omen-mote m7"></i><i class="omen-mote m8"></i>
+    </div>
+    <div class="omen-content">
+      <p class="omen-kicker">天象异动</p>
+      <h2 class="omen-title" id="omenTitle">有修士突破金丹，晋入元婴！</h2>
+      <p class="omen-region" id="omenRegion"></p>
+      <p class="omen-sub">灵潮倒涌 · 此界灵气为之一变 · 疫势暂歇</p>
+      <button type="button" class="omen-skip" id="omenSkip">点击任意处跳过</button>
+    </div>
+  </section>
+
+  <script src="src/data.js"></script>
+  <script src="src/upgrades.js"></script>
+  <script src="src/events.js"></script>
+  <script src="src/boons.js"></script>
+  <script src="src/meta.js"></script>
+  <script src="src/engine.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var OMEN_DURATION = 3600;
+    var REGION_BY_REALM = { 4: 'liuli', 5: 'beishuang', 6: 'yunjing', 7: 'tiean', 8: 'xiangmu', 9: 'huoshan', 10: 'qinglan' };
+
+    var menu = document.getElementById('previewMenu');
+    var layer = document.getElementById('omenLayer');
+    var titleEl = document.getElementById('omenTitle');
+    var regionEl = document.getElementById('omenRegion');
+    var skipEl = document.getElementById('omenSkip');
+    var staticToggle = document.getElementById('staticToggle');
+
+    var queue = [];
+    var timer = null;
+    var seqMode = false;
+
+    function staticForced() {
+      return !!staticToggle.checked;
+    }
+
+    function hideLayer() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      layer.hidden = true;
+      layer.classList.remove('show', 'static');
+      menu.hidden = false;
+      queue = [];
+      seqMode = false;
+      skipEl.textContent = '点击任意处跳过';
+    }
+
+    function finish() {
+      if (layer.hidden) return;
+      if (queue.length) { playNext(); return; }
+      hideLayer();
+    }
+
+    function show(entry) {
+      var title = window.Engine.omenTitleFor(entry.realm);
+      titleEl.textContent = title || '';
+      var reg = window.WorldData.byId[entry.region];
+      regionEl.textContent = reg ? '（' + reg.name + '）' : '';
+      layer.classList.toggle('static', staticForced());
+      layer.hidden = false;
+      menu.hidden = true;
+      layer.classList.remove('show');
+      void layer.offsetWidth;
+      layer.classList.add('show');
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(finish, OMEN_DURATION);
+      entry.shown = true;
+    }
+
+    function playNext() {
+      if (!queue.length) { hideLayer(); return; }
+      show(queue.shift());
+    }
+
+    function start(realms) {
+      queue = realms.map(function (r) { return { realm: r, region: REGION_BY_REALM[r], shown: false }; });
+      seqMode = queue.length > 1;
+      skipEl.textContent = seqMode ? '点击任意处跳至下一境界' : '点击任意处跳过';
+      playNext();
+    }
+
+    function startAll() {
+      start([4, 5, 6, 7, 8, 9, 10]);
+    }
+
+    var realmButtons = Array.prototype.slice.call(document.querySelectorAll('.preview-grid button[data-realm]'));
+    realmButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        start([parseInt(btn.getAttribute('data-realm'), 10)]);
+      });
+    });
+    document.getElementById('playAllBtn').addEventListener('click', startAll);
+
+    layer.addEventListener('click', function () { finish(); });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        if (!layer.hidden) hideLayer();
+        return;
+      }
+      if (e.key >= '1' && e.key <= '7' && layer.hidden) {
+        start([3 + parseInt(e.key, 10)]);
+      }
+    });
+  })();
+  </script>
+</body>
+</html>
