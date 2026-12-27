@@ -273,6 +273,7 @@
   var omenQueue = [];
   var lastOmenCount = state.omens.length;
   var OMEN_DURATION = 3600;
+  var OMEN_DURATIONS = { 4: 3600, 5: 3900, 6: 4200, 7: 4500, 8: 4800, 9: 5200, 10: 5600 };
   var NEWS_IDLE_TEXT = newsText.textContent;
 
   var groupById = {};
@@ -1920,21 +1921,24 @@
     }
     omenLayer.hidden = true;
     omenLayer.classList.remove('show', 'static');
+    omenLayer.removeAttribute('data-realm');
   }
 
   function playOmen(entry) {
-    var title = window.Engine.omenTitleFor(entry.realm);
+    var realm = entry.realm || 4;
+    var title = window.Engine.omenTitleFor(realm);
     if (omenTitleEl && title) omenTitleEl.textContent = title;
     var reg = entry.region ? DATA.byId[entry.region] : null;
     omenRegionEl.textContent = reg ? '（' + reg.name + '）' : '';
+    omenLayer.setAttribute('data-realm', String(realm));
     omenLayer.classList.toggle('static', isReducedMotion());
     omenLayer.hidden = false;
     omenLayer.classList.remove('show');
     void omenLayer.offsetWidth;
     omenLayer.classList.add('show');
-    FX.sfx('omen');
+    FX.sfx('omen', realm);
     if (omenTimer) clearTimeout(omenTimer);
-    omenTimer = setTimeout(finishOmen, OMEN_DURATION);
+    omenTimer = setTimeout(finishOmen, OMEN_DURATIONS[realm] || OMEN_DURATION);
   }
 
   function queueOmens(entries, resumeSpeed) {

@@ -1,5 +1,5 @@
 // src/audio.js — 原创程序化音频层（Web Audio 合成，零素材文件、零外部依赖）
-// 暴露 window.AudioFX：unlock / setMood / sfx / setMuted / isMuted / setActive / debug
+// 暴露 window.AudioFX：unlock / setMood / sfx(name, arg) / setMuted / isMuted / setActive / debug
 // 曲式：五声音阶氛围乐，按场景分情绪（menu 山门 / mortal 人界 / choice 三界抉择 / heaven 天庭 / underworld 地府 / epilogue 终局）
 // 音色全部由振荡器/噪声现场合成：弹拨（古筝感）、吹管（箫感）、钟磬（非谐波分音）、低音铺底、铜锣。
 // 注意：音序使用 Math.random，与引擎 mulberry32 随机流完全隔离，不破坏对局确定性。
@@ -178,6 +178,52 @@
     n.connect(bp); bp.connect(g); g.connect(bus || sfxBus);
   }
 
+  // 灵潮：带通噪声上行扫频
+  function tide(t, dur, level, bus) {
+    var n = noiseSrc(t, dur);
+    var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(200, t);
+    bp.frequency.exponentialRampToValueAtTime(1900, t + dur);
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + dur * 0.72);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(g); g.connect(bus || sfxBus);
+  }
+
+  // 下沉低音：正弦由高频塌向极低频
+  function subDrop(t, level, fromHz, toHz, dur, bus) {
+    var o = osc('sine', fromHz || 62, t, dur);
+    o.frequency.exponentialRampToValueAtTime(toHz || 30, t + dur);
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(level, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(bus || sfxBus);
+  }
+
+  // 天雷：低通扫频噪声 + 低频轰隆 + 雷头脆裂
+  function thunder(t, level, dur, bus) {
+    dur = dur || 1.4;
+    var n = noiseSrc(t, dur);
+    var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.8;
+    lp.frequency.setValueAtTime(1500, t);
+    lp.frequency.exponentialRampToValueAtTime(150, t + dur * 0.85);
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(level, t + 0.025);
+    g.gain.exponentialRampToValueAtTime(level * 0.35, t + dur * 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(lp); lp.connect(g); g.connect(bus || sfxBus);
+    var o = osc('sine', 54, t, dur * 0.7);
+    o.frequency.exponentialRampToValueAtTime(28, t + dur * 0.6);
+    var og = ctx.createGain();
+    og.gain.setValueAtTime(level * 0.9, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.7);
+    o.connect(og); og.connect(bus || sfxBus);
+    knock(t, level * 0.7, 900, 0.12, bus);
+  }
+
   // ---- 场景音序（每步=一个节拍，按概率生成乐句）----
 
   var MOODS = {
@@ -311,7 +357,50 @@
       bell(hz(392, 16), t + 0.15, 0.07, 2.4, sfxBus);
       bell(hz(392, 19), t + 0.3, 0.08, 3, sfxBus);
     },
-    omen: function (t) { gong(t, 0.3, 78); },
+    // 天象异象：按境界 4→10（tier 1→7）逐级叠加音层——大锣下沉、双响、灵潮、低频、古筝上行、钟磬、天雷、长尾
+    omen: function (t, realm) {
+      if (realm === undefined || realm === null) { gong(t, 0.3, 78); return; }
+      var tier = Math.max(1, Math.min(7, (realm || 4) - 3));
+      var gongLv = 0.3 + (tier - 1) * 0.03;
+      var gongF0 = 78 - (tier - 1) * 5;
+      gong(t, gongLv, gongF0);
+      if (tier >= 5) gong(t + 0.24, gongLv * 0.5, gongF0 * 0.7);
+      tide(t + 0.02, 0.6 + tier * 0.18, 0.045 + tier * 0.022);
+      if (tier >= 5) tide(t + 0.35, 0.9 + tier * 0.15, 0.03 + tier * 0.012);
+      if (tier >= 2) subDrop(t + 0.04, 0.06 + tier * 0.017, 58 + tier * 2, 34 - tier * 1.2, 0.9 + tier * 0.22);
+      var penta = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+      var noteCounts = [2, 3, 4, 5, 6, 7, 9];
+      var count = noteCounts[tier - 1];
+      var spacing = 0.132 - (tier - 1) * 0.007;
+      var pluckLv = 0.09 + (tier - 1) * 0.008;
+      for (var i = 0; i < count; i++) {
+        pluck(hz(196, penta[i]), t + 0.24 + i * spacing, pluckLv, sfxBus);
+      }
+      var bellCounts = [1, 1, 2, 2, 3, 4, 5];
+      var bellPitch = [12, 16, 19, 21, 24];
+      var bellLv = 0.045 + (tier - 1) * 0.007;
+      var bellDecay = 2.4 + tier * 0.22;
+      var bellGap = 0.26 - tier * 0.012;
+      for (var j = 0; j < bellCounts[tier - 1]; j++) {
+        bell(hz(196, bellPitch[j]), t + 0.62 + j * bellGap, bellLv, bellDecay, sfxBus);
+      }
+      if (tier === 4) {
+        thunder(t + 0.55, 0.11, 0.9);
+      } else if (tier === 5) {
+        thunder(t + 0.45, 0.13, 1.0);
+        thunder(t + 0.95, 0.19, 1.25);
+      } else if (tier === 6) {
+        thunder(t + 0.18, 0.18, 1.0);
+        thunder(t + 0.78, 0.28, 1.35);
+        thunder(t + 1.38, 0.24, 1.15);
+      } else if (tier === 7) {
+        thunder(t + 0.16, 0.2, 1.1);
+        thunder(t + 0.62, 0.3, 1.45);
+        thunder(t + 1.15, 0.36, 1.8);
+        thunder(t + 1.72, 0.25, 1.35);
+        drone(43.65, t + 0.1, 3.0, 0.09, sfxBus);
+      }
+    },
     realmChoice: function (t) {
       gong(t, 0.3, 70);
       var s = [0, 2, 4, 7, 9, 12];
@@ -358,10 +447,10 @@
         if (mood === m && !muted) startMood(m);
       }, 720);
     },
-    sfx: function (name) {
+    sfx: function (name, arg) {
       if (muted || !unlocked || !ctx || !SFX[name]) return;
       if (ctx.state === 'suspended') ctx.resume();
-      try { SFX[name](ctx.currentTime + 0.02); } catch (e) { /* 忽略单次音效异常 */ }
+      try { SFX[name](ctx.currentTime + 0.02, arg); } catch (e) { /* 忽略单次音效异常 */ }
     },
     setMuted: function (v) {
       muted = !!v;
