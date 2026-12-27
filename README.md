@@ -2,6 +2,10 @@
 
 一款**原创**的古代修仙题材单机网页疫情模拟 / 策略推演游戏（roguelite）。
 
+- **在线试玩**：https://2269960906.github.io/wozai-xiuxianjie-chuanbo-wenyi/
+- **异象预览**：https://2269960906.github.io/wozai-xiuxianjie-chuanbo-wenyi/preview-omens.html
+- **发行版下载**：https://github.com/2269960906/wozai-xiuxianjie-chuanbo-wenyi/releases
+
 你扮演瘟疫本身：在修士不断突破境界、乃至有人「合道」镇疫的倒计时里，经营疫种、吞噬灵气、感染整片修仙界；洲陆与两界之间，还有更凶险的九天与幽冥在等着你。
 
 - **纯原生实现**：原生 HTML / CSS / JS + Canvas 2D，零外部依赖、零构建步骤、零网络请求
