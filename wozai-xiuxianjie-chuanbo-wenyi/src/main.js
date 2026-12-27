@@ -661,13 +661,14 @@
       detail.push('疫区 ' + b.everCount + ' ×2');
       if (b.dayPart > 0) detail.push('疾速推演 +' + Math.round(b.dayPart));
       detail.push('难度 ×' + b.diffMult);
-      if (b.firstWinBonus > 0) detail.push('首通 +' + b.firstWinBonus);
     } else {
       detail.push('基础 ' + b.base);
       detail.push('疫区 ' + b.everCount + ' ×1');
       detail.push('残余系数 ×' + b.lossFactor);
       detail.push('难度 ×' + b.diffMult);
     }
+    if (b.qiGainMult > 0) detail.push('聚灵玉壶 +' + Math.round(b.qiGainMult * 100) + '%');
+    if (res.won && b.firstWinBonus > 0) detail.push('首通 +' + b.firstWinBonus);
     endingQi.innerHTML =
       '<div class="eq-line"><span>' + (res.won ? '收夺灵气' : '残余灵气') + '</span><b>+' + res.qi + '</b></div>' +
       '<p class="eq-detail">' + detail.join(' · ') + '</p>' +
@@ -1105,11 +1106,13 @@
     boonCards.innerHTML = html;
     boonKicker.textContent = fromStash ? '暂存机缘 · 补择其一' : '机缘临身 · 三选一';
     boonTitle.textContent = fromStash ? '补择机缘' : '择一机缘';
-    var sub = '曾染疫地区达 ' + ref.milestone + ' 处所赐 · 每张卡可单独刷新一次（不耗放弃机会）';
+    var rerollsPerCard = BOON.REROLLS_PER_OPTION + (state.boonRerollBonus || 0);
+    var stashCap = state.boonStashMax || BOON.STASH_MAX;
+    var sub = '曾染疫地区达 ' + ref.milestone + ' 处所赐 · 每张卡可单独刷新 ' + rerollsPerCard + ' 次（不耗放弃机会）';
     if (phase !== 'mortal') sub += ' · 当前' + phaseName(phase) + '位面，效果已折减';
     boonSub.textContent = sub;
     boonWaiveLeft.textContent = '放弃机会 ' + state.boonWaiveUsed + ' / ' + state.boonWaiveMax;
-    boonStashCount.textContent = '暂存 ' + state.boonStash.length + ' / ' + BOON.STASH_MAX;
+    boonStashCount.textContent = '暂存 ' + state.boonStash.length + ' / ' + stashCap;
     var waiveLeft = state.boonWaiveMax - state.boonWaiveUsed;
     boonWaiveBtn.disabled = waiveLeft <= 0;
     boonWaiveBtn.textContent = waiveLeft > 0 ? '放弃（余 ' + waiveLeft + '）' : '放弃机会已尽';
@@ -1117,7 +1120,7 @@
       boonStashBtn.hidden = true;
     } else {
       boonStashBtn.hidden = false;
-      var full = state.boonStash.length >= BOON.STASH_MAX;
+      var full = state.boonStash.length >= stashCap;
       boonStashBtn.disabled = full;
       boonStashBtn.textContent = full ? '暂存已满' : '暂存此机缘';
     }
@@ -1269,12 +1272,13 @@
   }
 
   function renderBoonsModal() {
-    boonsStatus.textContent = '已得 ' + state.boons.length + ' · 放弃 ' + state.boonWaiveUsed + '/' + state.boonWaiveMax + ' · 暂存 ' + state.boonStash.length + '/' + BOON.STASH_MAX;
+    var stashCap = state.boonStashMax || BOON.STASH_MAX;
+    boonsStatus.textContent = '已得 ' + state.boons.length + ' · 放弃 ' + state.boonWaiveUsed + '/' + state.boonWaiveMax + ' · 暂存 ' + state.boonStash.length + '/' + stashCap;
     var html = '';
     if (state.boonOffer) {
       html += '<section><h3>待选机缘</h3><div class="boon-stash-list"><button type="button" class="btn-line" data-boon-pending="1">打开本次三选一</button></div></section>';
     }
-    html += '<section><h3>暂存机缘（' + state.boonStash.length + '/' + BOON.STASH_MAX + '）</h3>';
+    html += '<section><h3>暂存机缘（' + state.boonStash.length + '/' + stashCap + '）</h3>';
     if (!state.boonStash.length) {
       html += '<p class="meta-empty">暂存队列为空。机缘触发时若一时难决，可先暂存，之后回来补择。</p>';
     } else {
@@ -1465,12 +1469,43 @@
   }
 
   // ---- §5.8A2 灵气：商店 / 仓库 ----
+  var META_MOD_TEXT = {
+    infectivity: function (v) { return '局内传染性 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    severity: function (v) { return '局内严重性 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    lethality: function (v) { return '局内致死性 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    recoveryMult: function (v) { return '康复率 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    deathMult: function (v) { return '死亡率 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    landSpreadMult: function (v) { return '陆路传播 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    airSpreadMult: function (v) { return '空运传播 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    seaSpreadMult: function (v) { return '海运传播 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    dnaMult: function (v) { return 'DNA 获取 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    envFlat: function (v) { return '环境传播 ' + (v >= 0 ? '+' : '') + (Math.round(v * 100) / 100); },
+    wealthBonus: function (v) { return '富庶地区传播 ' + (v >= 0 ? '+' : '') + (Math.round(v * 100) / 100); },
+    cureSlow: function (v) { return '解药推进 ' + (v > 0 ? '-' : '+') + Math.round(Math.abs(v) * 100) + '%'; },
+    waning: function (v) { return '免疫逃逸 +' + v + '/日'; },
+    cultivationSlow: function (v) { return '修士修行速度 ' + (v > 0 ? '-' : '+') + Math.round(Math.abs(v) * 100) + '%'; }
+  };
+  function metaModifierText(fx, lv) {
+    var parts = [];
+    for (var k in fx) {
+      if (k === 'type' || !Object.prototype.hasOwnProperty.call(fx, k)) continue;
+      if (typeof fx[k] !== 'number' || !isFinite(fx[k])) continue;
+      var fn = META_MOD_TEXT[k];
+      var val = fx[k] * (lv || 1);
+      parts.push(fn ? fn(val) : (k + ' ' + val));
+    }
+    return parts.join('，');
+  }
   function metaEffectText(item, lv) {
     var fx = item.effect || {};
     var value = (fx.value || 0) * (lv || 1);
     if (fx.type === 'boonWaiveMax') return '机缘放弃机会上限 +' + value + ' / 每局';
+    if (fx.type === 'boonStashMax') return '机缘暂存队列上限 +' + value;
+    if (fx.type === 'boonRerollPlus') return '机缘每卡刷新次数 +' + value;
     if (fx.type === 'startDna') return '开局 DNA +' + value;
     if (fx.type === 'dnaMult') return '局内 DNA 获取 +' + Math.round(value * 100) + '%';
+    if (fx.type === 'qiGainMult') return '对局结算灵气 +' + Math.round(value * 100) + '%（首通不另乘）';
+    if (fx.type === 'modifier') return metaModifierText(fx, lv);
     return '';
   }
   function itemRarityName(id) { return (BOON.RARITIES[id] && BOON.RARITIES[id].name) || id; }

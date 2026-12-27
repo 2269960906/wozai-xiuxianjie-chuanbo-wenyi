@@ -1039,11 +1039,21 @@ test('§5.8A3：修士染疫停滞与境界抗性影响染疫、陨落概率', (
     list.push({ realm: 4, progress: 0, region: 'qinglan', infected: false });
   }
   g.state.cultivators = list;
+  const originals = new Set(list);
   g.tick();
-  const qiInfected = g.state.cultivators.filter(c => c.realm === 1 && c.infected).length;
-  const nascentInfected = g.state.cultivators.filter(c => c.realm === 4 && c.infected).length;
+  for (const c of g.state.cultivators) {
+    if (!originals.has(c)) {
+      assert.equal(c.realm, 1, '新入道者应为练气');
+      assert.equal(c.progress, 0);
+      assert.equal(c.infected, false);
+      continue;
+    }
+  }
+  const qiInfected = g.state.cultivators.filter(c => originals.has(c) && c.realm === 1 && c.infected).length;
+  const nascentInfected = g.state.cultivators.filter(c => originals.has(c) && c.realm === 4 && c.infected).length;
   assert.ok(qiInfected > nascentInfected + 40, `高境界应更难染疫：练气 ${qiInfected} / 元婴 ${nascentInfected}`);
   for (const c of g.state.cultivators) {
+    if (!originals.has(c)) continue;
     if (c.infected) assert.equal(c.progress, 0, '染疫者修行应停滞');
     else assert.ok(c.progress > 0, '未染疫者应有修为增长');
   }
@@ -1059,13 +1069,21 @@ test('§5.8A3：修士染疫停滞与境界抗性影响染疫、陨落概率', (
     infectedList.push({ realm: 4, progress: 123, region: 'qinglan', infected: true });
   }
   g2.state.cultivators = infectedList;
+  const orig2 = new Set(infectedList);
   g2.tick();
-  const qiSurvive = g2.state.cultivators.filter(c => c.realm === 1).length;
-  const nascentSurvive = g2.state.cultivators.filter(c => c.realm === 4).length;
+  const survivors2 = g2.state.cultivators.filter(c => orig2.has(c));
+  const qiSurvive = survivors2.filter(c => c.realm === 1).length;
+  const nascentSurvive = survivors2.filter(c => c.realm === 4).length;
   assert.ok(nascentSurvive > qiSurvive + 15, `高境界应更少陨落：练气存活 ${qiSurvive} / 元婴存活 ${nascentSurvive}`);
-  for (const c of g2.state.cultivators) {
+  for (const c of survivors2) {
     assert.equal(c.infected, true);
     assert.equal(c.progress, 123, '染疫未陨落者修行不应增长');
+  }
+  for (const c of g2.state.cultivators) {
+    if (orig2.has(c)) continue;
+    assert.equal(c.realm, 1);
+    assert.equal(c.progress, 0);
+    assert.equal(c.infected, false);
   }
 });
 
@@ -1557,9 +1575,17 @@ test('§5.8A2：灵气商店、仓库装备、旧数据清洗与开局加成', (
   const b4 = MetaData.buy(meta, 'boon_waive');
   assert.equal(b4.price, 110);
   assert.equal(MetaData.buy(meta, 'boon_waive').reason, 'maxed');
-  assert.deepEqual(MetaData.computeBonuses(meta), { boonWaiveMax: 3, startDna: 0, dnaMult: 0 });
+  const fullBonuses = MetaData.computeBonuses(meta);
+  assert.equal(fullBonuses.boonWaiveMax, 3);
+  assert.equal(fullBonuses.startDna, 0);
+  assert.equal(fullBonuses.dnaMult, 0);
+  assert.equal(fullBonuses.qiGainMult, 0);
+  assert.equal(fullBonuses.boonStashMax, 0);
+  assert.equal(fullBonuses.boonRerollPlus, 0);
+  for (const k of MetaData.MODIFIER_KEYS) assert.equal(fullBonuses.modifiers[k], 0, k);
   assert.equal(MetaData.setEquipped(meta, 'boon_waive', false), true);
-  assert.deepEqual(MetaData.computeBonuses(meta), { boonWaiveMax: 0, startDna: 0, dnaMult: 0 });
+  const noneEquipped = MetaData.computeBonuses(meta);
+  assert.equal(noneEquipped.boonWaiveMax, 0);
   assert.equal(MetaData.setEquipped(meta, 'none', true), false);
   MetaData.setEquipped(meta, 'boon_waive', true);
 
@@ -1568,7 +1594,13 @@ test('§5.8A2：灵气商店、仓库装备、旧数据清洗与开局加成', (
   MetaData.buy(rich, 'start_dna');
   MetaData.buy(rich, 'dna_gain');
   const bonuses = MetaData.computeBonuses(rich);
-  assert.deepEqual(bonuses, { boonWaiveMax: 0, startDna: 10, dnaMult: 0.08 });
+  assert.equal(bonuses.boonWaiveMax, 0);
+  assert.equal(bonuses.startDna, 10);
+  assert.equal(bonuses.dnaMult, 0.08);
+  assert.equal(bonuses.qiGainMult, 0);
+  assert.equal(bonuses.boonStashMax, 0);
+  assert.equal(bonuses.boonRerollPlus, 0);
+  for (const k of MetaData.MODIFIER_KEYS) assert.equal(bonuses.modifiers[k], 0, k);
   assert.equal(MetaData.summarizeBonuses(bonuses), '开局 DNA +10 · DNA 获取 +8%');
 
   const game = Engine.createGame({ seed: 1, difficulty: 'normal', meta: rich });
@@ -1697,7 +1729,283 @@ test('§5.8C / §5.8A2：机缘池与商店数据结构完整（可扩展数据�
     assert.ok(item.name && item.desc && item.art);
     assert.ok(Array.isArray(item.prices) && item.prices.length >= 1);
     assert.ok(['passive', 'consumable', 'unlock', 'cosmetic', 'boon'].includes(item.category), item.id);
-    assert.ok(['boonWaiveMax', 'startDna', 'dnaMult'].includes(item.effect.type), item.id);
-    assert.ok(item.effect.value > 0);
+    assert.ok(['boonWaiveMax', 'boonStashMax', 'boonRerollPlus', 'startDna', 'dnaMult', 'qiGainMult', 'modifier'].includes(item.effect.type), item.id);
+    if (item.effect.type === 'modifier') {
+      const modKeys = Object.keys(item.effect).filter(k => k !== 'type');
+      assert.ok(modKeys.length >= 1, item.id);
+      for (const k of modKeys) {
+        assert.ok(MetaData.MODIFIER_KEYS.includes(k), `${item.id} 未知修饰键 ${k}`);
+        assert.ok(item.effect[k] > 0, item.id);
+      }
+    } else {
+      assert.ok(item.effect.value > 0, item.id);
+    }
   }
+});
+
+test('§5.8A3：凡人入道（无 → 练气）——确定性、结构约束、人数同步、瘟疫压制与不受修行减速影响', async () => {
+  assert.equal(Engine.CULTIVATION_ENTRY_P0, 5.0e-9);
+  assert.equal(Engine.CULTIVATION_ENTRY_MAX, 2);
+
+  // 确定性：同种子同操作结果逐位一致
+  const a = Engine.createGame({ seed: 20261227, difficulty: 'normal' });
+  const b = Engine.createGame({ seed: 20261227, difficulty: 'normal' });
+  a.start('qinglan'); b.start('qinglan');
+  for (let i = 0; i < 6; i++) { a.tick(); b.tick(); }
+  assert.deepEqual(a.state.cultivators, b.state.cultivators);
+  assert.equal(a.state.cultivationRngState, b.state.cultivationRngState);
+
+  // 结构：新入道者为练气、修为 0、未染疫；每地区每日 ≤ 2；地区人数统计同步
+  const g = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  g.start('qinglan');
+  const known = new Set(g.state.cultivators);
+  assert.equal(g.state.cultivators.length, 1491);
+  g.tick();
+  const entrants = g.state.cultivators.filter(c => !known.has(c));
+  assert.ok(entrants.length > 0, '低阶人口应有入道补充');
+  const byRegion = {};
+  for (const c of entrants) {
+    assert.equal(c.realm, 1);
+    assert.equal(c.progress, 0);
+    assert.equal(c.infected, false);
+    assert.ok(g.getRegion(c.region), '入道者应归属有效地区');
+    byRegion[c.region] = (byRegion[c.region] || 0) + 1;
+    assert.ok(byRegion[c.region] <= 2, '每地区每日最多新增 2 人：' + c.region);
+  }
+  const rc = g.getRealmCounts();
+  let realmTotal = 0;
+  for (let realm = 1; realm < rc.length; realm++) realmTotal += rc[realm];
+  assert.equal(realmTotal, g.state.cultivators.length, '境界人数合计应与名录一致');
+  assert.equal(rc[1], g.state.cultivators.filter(c => c.realm === 1).length);
+  for (const r of g.state.regions) {
+    let listed = 0;
+    for (let realm = 1; realm < r.cultivators.length; realm++) listed += r.cultivators[realm];
+    const alive = Math.max(0, Math.floor(r.pop - r.D + 1e-6));
+    assert.equal(r.cultivators[0], Math.max(0, alive - listed), r.id + ' 凡人统计应守恒');
+  }
+
+  // 不受 cultivationSlow 影响（机缘/商店修士干涉类），但修行速度确实被拖慢
+  function cleanDay(meta) {
+    const game = Engine.createGame({ seed: 7, difficulty: 'normal', meta });
+    game.start('qinglan');
+    for (const r of game.state.regions) { r.S = r.pop; r.I = 0; r.R = 0; r.D = 0; r.infectedEver = false; }
+    game.state.totalInfectedEver = 0;
+    const initRealm = game.state.cultivators.map(c => c.realm);
+    const initProgress = game.state.cultivators.map(c => c.progress);
+    const before = new Set(game.state.cultivators);
+    game.tick();
+    const newOnes = game.state.cultivators.filter(c => !before.has(c));
+    const deltas = [];
+    game.state.cultivators.forEach((c, i) => {
+      if (before.has(c) && c.realm === initRealm[i]) deltas.push(c.progress - initProgress[i]);
+    });
+    return { game, newOnes, deltas };
+  }
+  const plainDay = cleanDay(null);
+  const slowMeta = MetaData.sanitize({ qi: 1000 });
+  MetaData.buy(slowMeta, 'still_vein');
+  MetaData.buy(slowMeta, 'still_vein');
+  const slowDay = cleanDay(slowMeta);
+  assert.ok(Math.abs(slowDay.game.state.modifiers.cultivationSlow - 0.12) < 1e-9);
+  assert.ok(plainDay.newOnes.length > 0, '洁净世界当日应有凡人入道');
+  assert.deepEqual(slowDay.newOnes, plainDay.newOnes, '修行减速不影响凡人入道');
+  assert.ok(plainDay.deltas[0] > 0);
+  assert.ok(Math.abs(slowDay.deltas[0] / plainDay.deltas[0] - 0.88) < 1e-9,
+    `修行减速应生效：${slowDay.deltas[0]}/${plainDay.deltas[0]}`);
+
+  // 受瘟疫压制：全界重度染疫时入道总人数显著低于洁净世界
+  function worldEntries(seed, infected) {
+    const game = Engine.createGame({ seed, difficulty: 'normal' });
+    game.start('qinglan');
+    for (const r of game.state.regions) { r.S = r.pop; r.I = 0; r.R = 0; r.D = 0; r.infectedEver = false; }
+    game.state.totalInfectedEver = 0;
+    if (infected) {
+      for (const r of game.state.regions) {
+        r.S = 0; r.I = r.pop;
+        r.infectedEver = true;
+        r.closedAir = true; r.closedSea = true; r.closedLand = true;
+      }
+      game.state.totalInfectedEver = 1e8;
+    }
+    const before = new Set(game.state.cultivators);
+    game.tick();
+    return game.state.cultivators.filter(c => !before.has(c)).length;
+  }
+  let cleanTotal = 0, plagueTotal = 0;
+  for (let i = 0; i < 25; i++) {
+    cleanTotal += worldEntries(300 + i, false);
+    plagueTotal += worldEntries(300 + i, true);
+  }
+  assert.ok(cleanTotal > 15, '洁净世界应持续有凡人入道：' + cleanTotal);
+  assert.ok(plagueTotal < cleanTotal * 0.6, `瘟疫压制应显著减少入道：洁净 ${cleanTotal} vs 瘟疫 ${plagueTotal}`);
+
+  // 整局数量级：普通难度单局新增应在 300–800 目标量级（balance-sim bot 同策略）
+  const { playGame } = await import('../tools/balance-sim.mjs');
+  const sim = playGame({ seed: 1000, difficulty: 'normal', start: 'qinglan' });
+  assert.ok(sim.entrants >= 250 && sim.entrants <= 900, '普通难度整局凡人入道应在 300–800 量级：' + sim.entrants);
+});
+
+test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机缘扩容、结算加成与存档 v4', () => {
+  assert.equal(Engine.SAVE_VERSION, 4);
+  assert.equal(MetaData.SHOP_ITEMS.length, 12);
+  assert.deepEqual(MetaData.MODIFIER_KEYS, Engine.META_MODIFIER_KEYS);
+  const ids = MetaData.SHOP_ITEMS.map(i => i.id);
+  for (const id of ['qi_harvest', 'plague_core', 'gold_rot', 'bone_rot', 'mud_dan', 'still_vein', 'boon_stash', 'boon_reroll', 'wither_spring']) {
+    assert.ok(ids.includes(id), id);
+  }
+
+  // 全部买满并装备后的汇总
+  const meta = MetaData.sanitize({ qi: 100000 });
+  for (const item of MetaData.SHOP_ITEMS) {
+    while (MetaData.canBuy(meta, item.id).ok) assert.equal(MetaData.buy(meta, item.id).ok, true);
+    assert.equal(MetaData.canBuy(meta, item.id).reason, 'maxed', item.id);
+  }
+  const bonuses = MetaData.computeBonuses(meta);
+  assert.equal(bonuses.boonWaiveMax, 3);
+  assert.equal(bonuses.startDna, 10);
+  assert.equal(bonuses.dnaMult, 0.16);
+  assert.equal(bonuses.qiGainMult, 0.24);
+  assert.equal(bonuses.boonStashMax, 2);
+  assert.equal(bonuses.boonRerollPlus, 1);
+  const expectMods = { infectivity: 0.06, lethality: 0.04, wealthBonus: 0.04, cureSlow: 0.10, cultivationSlow: 0.12, waning: 0.004 };
+  for (const k of Object.keys(expectMods)) {
+    assert.ok(Math.abs(bonuses.modifiers[k] - expectMods[k]) < 1e-9, k + '=' + bonuses.modifiers[k]);
+  }
+  for (const k of ['severity', 'recoveryMult', 'deathMult', 'landSpreadMult', 'airSpreadMult', 'seaSpreadMult', 'dnaMult', 'envFlat']) {
+    assert.equal(bonuses.modifiers[k], 0, k);
+  }
+  const summary = MetaData.summarizeBonuses(bonuses);
+  for (const token of ['机缘放弃上限 +3', '机缘暂存上限 +2', '机缘每卡刷新 +1', '开局 DNA +10', 'DNA 获取 +16%', '结算灵气 +24%',
+    '传染性 +6%', '致死性 +4%', '富庶地区传播 +0.04', '解药推进 -10%', '修士修行速度 -12%', '免疫逃逸 +0.004/日']) {
+    assert.ok(summary.includes(token), `摘要应含「${token}」：${summary}`);
+  }
+
+  // 开局快照写入 state 并并入 modifiers
+  const game = Engine.createGame({ seed: 1, difficulty: 'normal', meta });
+  const s = game.state;
+  assert.equal(s.boonWaiveMax, Engine.BOON_WAIVE_BASE + 3);
+  assert.equal(s.metaStartDna, 10);
+  assert.equal(s.metaDnaMult, 0.16);
+  assert.equal(s.qiGainMult, 0.24);
+  assert.equal(s.boonStashMax, Engine.BOON_STASH_MAX + 2);
+  assert.equal(s.boonRerollBonus, 1);
+  assert.deepEqual(s.metaModifiers, bonuses.modifiers);
+  assert.equal(s.dna, Engine.DIFFICULTIES.normal.startDna + 10);
+  assert.ok(Math.abs(s.modifiers.infectivity - 0.06) < 1e-9);
+  assert.ok(Math.abs(s.modifiers.lethality - 0.04) < 1e-9);
+  assert.ok(Math.abs(s.attributes.infectivity - (Engine.constants.BASE_ATTRIBUTES.infectivity + 0.06)) < 1e-9);
+  assert.ok(Math.abs(s.modifiers.dnaMult - 0.16) < 1e-9);
+  assert.ok(Math.abs(s.modifiers.cureSlow - 0.10) < 1e-9);
+  assert.ok(Math.abs(s.modifiers.cultivationSlow - 0.12) < 1e-9);
+  assert.ok(Math.abs(s.modifiers.waning - 0.004) < 1e-9);
+
+  // 机缘：每卡 2 次刷新、暂存上限 5
+  s.totalInfectedEver = 1000;
+  infectUpTo(s, 1);
+  game.tick();
+  assert.ok(s.boonOffer);
+  for (const op of s.boonOffer.options) assert.equal(op.rerollsLeft, 2);
+  assert.equal(game.rerollBoon(0).ok, true);
+  assert.equal(game.rerollBoon(0).ok, true);
+  assert.equal(game.rerollBoon(0).ok, false, '超过 2 次刷新应被拒绝');
+  assert.equal(game.stashBoon().ok, true);
+  const caps = [5, 10, 15, 20];
+  for (let i = 0; i < caps.length; i++) {
+    infectUpTo(s, caps[i]);
+    game.tick();
+    assert.ok(s.boonOffer, '里程碑 ' + caps[i] + ' 应触发机缘');
+    const st = game.stashBoon();
+    assert.equal(st.ok, true);
+    assert.equal(st.count, i + 2);
+  }
+  infectUpTo(s, 25);
+  game.tick();
+  assert.ok(s.boonOffer);
+  const full = game.stashBoon();
+  assert.equal(full.ok, false);
+  assert.equal(full.reason, 'stashFull');
+  assert.ok(full.message.includes('5'));
+
+  // 存档 v4 往返逐位一致（含非零新字段与 5 条暂存）
+  const loaded = Engine.loadGame(JSON.stringify(game.exportSave()));
+  assert.equal(game.exportSave().v, 4);
+  assert.equal(loaded.toJSON(), game.toJSON());
+  assert.equal(loaded.state.boonStash.length, 5);
+  assert.equal(loaded.state.boonStashMax, 5);
+  assert.equal(loaded.state.boonRerollBonus, 1);
+  assert.equal(loaded.state.qiGainMult, 0.24);
+  assert.ok(Math.abs(loaded.state.modifiers.cultivationSlow - 0.12) < 1e-9);
+  assert.ok(loaded.state.boonOffer.options.every(op => op.rerollsLeft === 2));
+  game.tick(); loaded.tick();
+  assert.equal(loaded.toJSON(), game.toJSON());
+
+  // 坏档拒绝且不破坏当前对局
+  const good = JSON.parse(JSON.stringify(game.exportSave()));
+  const target = Engine.createGame({ seed: 3 });
+  target.start('liuli');
+  const before = target.toJSON();
+  function reject(mutator, label) {
+    const bad = mutator(JSON.parse(JSON.stringify(good)));
+    assert.throws(() => target.loadState(bad), /存档/, '应拒绝：' + label);
+    assert.equal(target.toJSON(), before, '拒绝后不应改变：' + label);
+  }
+  reject(x => { x.state.boonStashMax = 2; return x; }, '暂存上限低于基础');
+  reject(x => { x.state.boonStashMax = 1.5; return x; }, '暂存上限非整数');
+  reject(x => { delete x.state.boonStashMax; return x; }, '暂存上限缺失');
+  reject(x => { x.state.boonRerollBonus = -1; return x; }, '刷新加成为负');
+  reject(x => { delete x.state.boonRerollBonus; return x; }, '刷新加成缺失');
+  reject(x => { x.state.qiGainMult = -0.1; return x; }, '结算加成为负');
+  reject(x => { x.state.qiGainMult = 101; return x; }, '结算加成越界');
+  reject(x => { delete x.state.qiGainMult; return x; }, '结算加成缺失');
+  reject(x => { delete x.state.metaModifiers; return x; }, '仓库修饰缺失');
+  reject(x => { x.state.metaModifiers = []; return x; }, '仓库修饰非对象');
+  reject(x => { x.state.metaModifiers.unknown = 0.1; return x; }, '仓库修饰未知键');
+  reject(x => { x.state.metaModifiers.infectivity = '0.1'; return x; }, '仓库修饰非数字');
+  reject(x => { x.state.metaModifiers.infectivity = NaN; return x; }, '仓库修饰 NaN');
+  reject(x => { x.state.metaModifiers.infectivity = 11; return x; }, '仓库修饰越界');
+  reject(x => { x.state.boonOffer.options[0].rerollsLeft = 3; return x; }, '刷新次数超过扩容上限');
+
+  // v3 旧档：缺新字段按默认值补齐
+  const settleMeta = MetaData.sanitize({ qi: 1000 });
+  MetaData.buy(settleMeta, 'qi_harvest'); MetaData.buy(settleMeta, 'qi_harvest'); MetaData.buy(settleMeta, 'qi_harvest');
+  const sg = Engine.createGame({ seed: 2, difficulty: 'normal', meta: settleMeta });
+  assert.equal(sg.state.qiGainMult, 0.24);
+  const v3 = JSON.parse(JSON.stringify(sg.exportSave()));
+  v3.v = 3;
+  delete v3.state.boonStashMax;
+  delete v3.state.boonRerollBonus;
+  delete v3.state.qiGainMult;
+  delete v3.state.metaModifiers;
+  const old3 = Engine.loadGame(v3);
+  assert.equal(old3.state.boonStashMax, Engine.BOON_STASH_MAX);
+  assert.equal(old3.state.boonRerollBonus, 0);
+  assert.equal(old3.state.qiGainMult, 0);
+  for (const k of Engine.META_MODIFIER_KEYS) assert.equal(old3.state.metaModifiers[k], 0);
+  assert.equal(old3.exportSave().v, 4);
+  old3.tick();
+
+  // 灵气结算：胜局与负局均乘 (1 + qiGainMult)，首通 +25 不乘
+  const raw = sg.exportSave();
+  for (const r of raw.state.regions) r.infectedEver = true;
+  raw.state.status = 'won';
+  raw.state.ending = 'purge';
+  raw.state.endingDay = 300;
+  raw.state.day = 300;
+  raw.state.qiSettled = false;
+  const won = Engine.loadGame(raw);
+  const res = won.computeQi({ firstWins: { normal: true } });
+  assert.equal(res.qi, Math.round(152 * 1.24));
+  assert.equal(res.qi, 188);
+  assert.ok(Math.abs(res.breakdown.qiGainMult - 0.24) < 1e-9);
+  const first = won.computeQi({});
+  assert.equal(first.qi, Math.round(152 * 1.24) + 25);
+  assert.equal(first.qi, 213);
+  const lossRaw = JSON.parse(JSON.stringify(raw));
+  lossRaw.state.status = 'lost';
+  lossRaw.state.ending = 'cure';
+  const loss = Engine.loadGame(lossRaw);
+  const lossRes = loss.computeQi({});
+  assert.equal(lossRes.qi, Math.round(45 * 0.35 * 1.24));
+  assert.equal(lossRes.qi, 20);
+  assert.ok(Math.abs(lossRes.breakdown.qiGainMult - 0.24) < 1e-9);
 });
