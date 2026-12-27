@@ -97,13 +97,14 @@
   var helpModal = document.getElementById('helpModal');
   var closeHelpBtn = document.getElementById('closeHelp');
 
-  // ---- §5.8A3 修士境界与化神异象 ----
+  // ---- §5.8A3 修士境界与天象异象 ----
   var openCultivatorsBtn = document.getElementById('openCultivators');
   var cultivatorsModal = document.getElementById('cultivatorsModal');
   var closeCultivatorsBtn = document.getElementById('closeCultivators');
   var cultivatorsTopEl = document.getElementById('cultivatorsTop');
   var cultivatorsBody = document.getElementById('cultivatorsBody');
   var omenLayer = document.getElementById('omenLayer');
+  var omenTitleEl = document.getElementById('omenTitle');
   var omenRegionEl = document.getElementById('omenRegion');
 
   // ---- §5.8C 机缘 / §5.8A2 灵气 ----
@@ -269,7 +270,8 @@
   var newGameTimer = null;
   var omenTimer = null;
   var omenPrevSpeed = 0;
-  var lastOmenSeen = !!state.omenSeen;
+  var omenQueue = [];
+  var lastOmenCount = state.omens.length;
   var OMEN_DURATION = 3600;
   var NEWS_IDLE_TEXT = newsText.textContent;
 
@@ -1567,6 +1569,7 @@
     boonsModal.hidden = true;
     hideBoonLayer();
     hideOmenLayer();
+    omenQueue = [];
     omenPrevSpeed = 0;
     prevSpeedBeforeModal = 0;
     var meta = window.Engine.ENDINGS[state.ending];
@@ -1682,8 +1685,9 @@
     boonsModal.hidden = true;
     hideBoonLayer();
     hideOmenLayer();
+    omenQueue = [];
     omenPrevSpeed = 0;
-    lastOmenSeen = !!state.omenSeen;
+    lastOmenCount = state.omens.length;
     if (!keepSaveOpen) saveModal.hidden = true;
     saveText.value = '';
     prevSpeedBeforeModal = 0;
@@ -1918,11 +1922,49 @@
     omenLayer.classList.remove('show', 'static');
   }
 
+  function playOmen(entry) {
+    var title = window.Engine.omenTitleFor(entry.realm);
+    if (omenTitleEl && title) omenTitleEl.textContent = title;
+    var reg = entry.region ? DATA.byId[entry.region] : null;
+    omenRegionEl.textContent = reg ? '（' + reg.name + '）' : '';
+    omenLayer.classList.toggle('static', isReducedMotion());
+    omenLayer.hidden = false;
+    omenLayer.classList.remove('show');
+    void omenLayer.offsetWidth;
+    omenLayer.classList.add('show');
+    FX.sfx('omen');
+    if (omenTimer) clearTimeout(omenTimer);
+    omenTimer = setTimeout(finishOmen, OMEN_DURATION);
+  }
+
+  function queueOmens(entries, resumeSpeed) {
+    if (!entries || !entries.length) return;
+    omenPrevSpeed = resumeSpeed;
+    setSpeed(0);
+    omenQueue = entries.slice();
+    playOmen(omenQueue.shift());
+  }
+
   function finishOmen() {
     if (omenLayer.hidden) return;
     hideOmenLayer();
+    if (omenQueue.length) {
+      playOmen(omenQueue.shift());
+      return;
+    }
     var prev = omenPrevSpeed || 0;
     omenPrevSpeed = 0;
+    if (state.status !== 'playing') {
+      showEnding();
+      return;
+    }
+    if (state.phase === 'choice') {
+      setSpeed(0);
+      writeAutosave();
+      syncRealmLayer();
+      updateHint();
+      return;
+    }
     if (state.status === 'playing' && state.phase === 'mortal') {
       writeAutosave();
       if (state.boonOffer) {
@@ -1931,21 +1973,6 @@
       }
       setSpeed(prev);
     }
-  }
-
-  function showOmen() {
-    var reg = state.omenRegion ? DATA.byId[state.omenRegion] : null;
-    omenRegionEl.textContent = reg ? '（' + reg.name + '）' : '';
-    omenLayer.classList.toggle('static', isReducedMotion());
-    omenLayer.hidden = false;
-    omenLayer.classList.remove('show');
-    void omenLayer.offsetWidth;
-    omenLayer.classList.add('show');
-    omenPrevSpeed = speed;
-    setSpeed(0);
-    FX.sfx('omen');
-    if (omenTimer) clearTimeout(omenTimer);
-    omenTimer = setTimeout(finishOmen, OMEN_DURATION);
   }
 
   function exportSaveFile() {
@@ -3200,7 +3227,7 @@
         game.tick();
         advanced = true;
         if (state.status !== 'playing' || state.phase === 'choice') break;
-        if (state.omenSeen && !lastOmenSeen) break;
+        if (state.omens.length > lastOmenCount) break;
         if (state.boonOffer) break;
       }
       if (advanced) {
@@ -3210,22 +3237,28 @@
         updateEventToast();
         if (isRealmPhase()) renderRealm(ts); else renderer.render();
         renderInfoPanel();
-        var omenNew = state.omenSeen && !lastOmenSeen;
-        lastOmenSeen = !!state.omenSeen;
+        var newOmens = state.omens.slice(lastOmenCount);
+        lastOmenCount = state.omens.length;
         if (state.status !== 'playing') {
           clearAutosave();
-          setSpeed(0);
-          hideOmenLayer();
-          showEnding();
+          if (state.ending === 'hedao' && newOmens.length) {
+            queueOmens(newOmens, speed);
+          } else {
+            setSpeed(0);
+            hideOmenLayer();
+            omenQueue = [];
+            showEnding();
+          }
         } else if (state.phase === 'choice') {
           setSpeed(0);
           hideOmenLayer();
+          omenQueue = [];
           writeAutosave();
           syncRealmLayer();
           updateHint();
-        } else if (omenNew) {
+        } else if (newOmens.length) {
           writeAutosave();
-          showOmen();
+          queueOmens(newOmens, speed);
         } else if (state.boonOffer) {
           writeAutosave();
           showBoonOffer();

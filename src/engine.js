@@ -28,9 +28,9 @@
   var AWARENESS_APPROACH = 0.035;       // 每日向目标警觉靠拢的比例
   var CURE_START_AWARENESS = 35;        // 警觉达到该值启动联合解药研究
   var CURE_BASE_RATE = 4.8;            // 解药基础日进度（百分点/天）
-  var SAVE_VERSION = 5;                 // 存档格式版本（v2 含修士、v3 含机缘、v4 含商品扩展、v5 含天庭九重天与地府十殿）
+  var SAVE_VERSION = 6;                 // 存档格式版本（v2 含修士、v3 含机缘、v4 含商品扩展、v5 含天庭九重天与地府十殿、v6 含逐境界异象记录）
   var LEGACY_SAVE_VERSION = 1;          // 可兼容载入的最旧存档版本
-  var LEGACY_SAVE_VERSIONS = [1, 2, 3, 4]; // 所有可兼容载入的旧版存档版本
+  var LEGACY_SAVE_VERSIONS = [1, 2, 3, 4, 5]; // 所有可兼容载入的旧版存档版本
 
   // §5.8A2 商品扩展：modifier 类商品可写入的修饰键白名单（与 meta.js 的 MODIFIER_KEYS 一致）
   var META_MODIFIER_KEYS = [
@@ -92,8 +92,13 @@
   var CULTIVATION_THRESHOLDS = [0, 900, 540, 3600, 300, 180, 160, 150, 140, 130, 0];
   var VEIN_COEFF = [0, 0.80, 0.95, 1.10, 1.30, 1.55]; // 灵脉等级 L1..L5
   var CULTIVATION_INITIAL_COUNTS = [0, 1200, 240, 48, 3, 0, 0, 0, 0, 0, 0];
-  var OMEN_REALM = 5;      // 化神：每局首次触发天象异象
+  var OMEN_START_REALM = 4; // 元婴：首次晋入元婴及以上每个境界各触发一次天象异象
   var HEDAO_REALM = 10;    // 合道：立即终局失败
+  function omenTitleFor(realm) {
+    if (realm < OMEN_START_REALM || realm > HEDAO_REALM) return '';
+    if (realm === HEDAO_REALM) return '有修士渡劫功成，晋入合道！';
+    return '有修士突破' + REALMS[realm - 1].name + '，晋入' + REALMS[realm].name + '！';
+  }
   // §5.8A3 凡人入道（无 → 练气）：每日入道期望 λ = 凡人口 × p0 × 灵脉 × 环境 × 瘟疫压制 × 难度系数
   // p0 经 balance-sim 实测标定：2.0e-8 时普通难度整局约 2250 人（远超 300–800 目标），疫情到末期才铺开、压制起步晚，故降至 5.0e-9
   var CULTIVATION_ENTRY_P0 = 5.0e-9;
@@ -724,6 +729,7 @@
     var isLegacy = save.v === LEGACY_SAVE_VERSION;
     var isV4Plus = save.v >= 4;   // v4 起含商品扩展快照
     var isV5Plus = save.v >= 5;   // v5 起含天庭/地府状态
+    var isV6Plus = save.v >= 6;   // v6 起含逐境界异象记录
     var hasBoons = save.v >= 3; // v3 起含机缘与灵气结算
     if (!s || typeof s !== 'object' || Array.isArray(s)) saveFail('状态格式无效');
     var phaseRaw = s.phase === undefined ? 'mortal' : s.phase;
@@ -847,25 +853,58 @@
         cultivators.push({ realm: sc.realm, progress: sc.progress, region: sc.region, infected: sc.infected });
       }
     }
-    var omenSeen = s.omenSeen === undefined ? false : s.omenSeen;
-    if (isLegacy && s.omenSeen === undefined) {
-      omenSeen = false;
-    } else if (!isLegacy && s.omenSeen === undefined) {
-      saveFail('化神异象标记缺失');
-    }
-    if (typeof omenSeen !== 'boolean') saveFail('化神异象标记无效');
-    var omenDay = (s.omenDay === undefined || s.omenDay === null) ? null : s.omenDay;
-    if (omenDay !== null && (!isInteger(omenDay) || omenDay < 0 || omenDay > s.day)) saveFail('化神异象天数无效');
-    var omenRegion = (s.omenRegion === undefined || s.omenRegion === null) ? null : s.omenRegion;
-    if (omenRegion !== null && (typeof omenRegion !== 'string' || !WorldData.byId[omenRegion])) saveFail('化神异象地区无效');
-    var hasHighRealm = false;
+    var maxRealm = 0;
     var hasHedao = false;
     for (var cc = 0; cc < cultivators.length; cc++) {
-      if (cultivators[cc].realm >= OMEN_REALM) hasHighRealm = true;
+      if (cultivators[cc].realm > maxRealm) maxRealm = cultivators[cc].realm;
       if (cultivators[cc].realm === HEDAO_REALM) hasHedao = true;
     }
-    if (hasHighRealm && !omenSeen) saveFail('化神异象记录缺失');
-    if (omenSeen && (omenDay === null || omenRegion === null)) saveFail('化神异象记录不完整');
+    // 异象记录：v6 用 omens 数组逐境界记录；v1–v5 旧档仅有化神单次 omenSeen/omenDay/omenRegion
+    var omens = [];
+    if (s.omens !== undefined) {
+      if (!Array.isArray(s.omens)) saveFail('异象记录无效');
+      var omenRealmsSeen = {};
+      for (var oi = 0; oi < s.omens.length; oi++) {
+        var oe = s.omens[oi];
+        if (!oe || typeof oe !== 'object' || Array.isArray(oe)) saveFail('异象记录无效');
+        if (!isInteger(oe.realm) || oe.realm < OMEN_START_REALM || oe.realm > HEDAO_REALM) saveFail('异象境界无效');
+        if (omenRealmsSeen[oe.realm]) saveFail('异象境界重复');
+        if (!isInteger(oe.day) || oe.day < 0 || oe.day > s.day) saveFail('异象天数无效');
+        if (typeof oe.region !== 'string' || !WorldData.byId[oe.region]) saveFail('异象地区无效');
+        omenRealmsSeen[oe.realm] = true;
+        omens.push({ realm: oe.realm, day: oe.day, region: oe.region });
+      }
+    } else if (!isV6Plus) {
+      var legacyOmenSeen = s.omenSeen === undefined ? false : s.omenSeen;
+      if (isLegacy && s.omenSeen === undefined) {
+        legacyOmenSeen = false;
+      } else if (!isLegacy && s.omenSeen === undefined) {
+        saveFail('化神异象标记缺失');
+      }
+      if (typeof legacyOmenSeen !== 'boolean') saveFail('化神异象标记无效');
+      var legacyOmenDay = (s.omenDay === undefined || s.omenDay === null) ? null : s.omenDay;
+      if (legacyOmenDay !== null && (!isInteger(legacyOmenDay) || legacyOmenDay < 0 || legacyOmenDay > s.day)) saveFail('化神异象天数无效');
+      var legacyOmenRegion = (s.omenRegion === undefined || s.omenRegion === null) ? null : s.omenRegion;
+      if (legacyOmenRegion !== null && (typeof legacyOmenRegion !== 'string' || !WorldData.byId[legacyOmenRegion])) saveFail('化神异象地区无效');
+      if (maxRealm >= OMEN_START_REALM + 1 && !legacyOmenSeen) saveFail('化神异象记录缺失');
+      if (legacyOmenSeen && (legacyOmenDay === null || legacyOmenRegion === null)) saveFail('化神异象记录不完整');
+      if (legacyOmenSeen) {
+        // 旧档只记过化神首次；已越过的境界按已见补齐，避免读档后补放历史异象
+        var floorRealm = maxRealm > OMEN_START_REALM + 1 ? maxRealm : OMEN_START_REALM + 1;
+        for (var lr = OMEN_START_REALM + 1; lr <= floorRealm; lr++) {
+          omens.push({ realm: lr, day: legacyOmenDay, region: legacyOmenRegion });
+        }
+      }
+    } else {
+      saveFail('异象记录缺失');
+    }
+    var omenHas = {};
+    for (var oh = 0; oh < omens.length; oh++) omenHas[omens[oh].realm] = true;
+    for (var rr = OMEN_START_REALM + 1; rr <= maxRealm; rr++) {
+      if (!omenHas[rr]) saveFail('异象记录缺失');
+    }
+    if (omenHas[HEDAO_REALM] && ending !== 'hedao') saveFail('合道异象与结局不一致');
+    if (ending === 'hedao' && !omenHas[HEDAO_REALM]) saveFail('合道异象记录缺失');
     if (hasHedao) {
       if (s.status !== 'lost' || ending !== 'hedao') saveFail('合道结局与修士状态不一致');
     } else if (ending === 'hedao') {
@@ -1104,9 +1143,7 @@
       eventRngState: s.eventRngState,
       cultivationRngState: cultivationRngState,
       cultivators: cultivators,
-      omenSeen: omenSeen,
-      omenDay: omenDay,
-      omenRegion: omenRegion,
+      omens: omens,
       boonRngState: boonRngState,
       boons: boons,
       boonMilestones: boonMilestones,
@@ -1205,9 +1242,7 @@
       eventRngState: eventSeed,
       cultivationRngState: initialCultivation.rngState,
       cultivators: initialCultivation.cultivators,
-      omenSeen: false,
-      omenDay: null,
-      omenRegion: null,
+      omens: [],
       boonRngState: boonSeed,
       boons: [],
       boonMilestones: [],
@@ -1540,12 +1575,16 @@
           if (cult.progress >= threshold) {
             cult.realm += 1;
             cult.progress = 0;
-            if (cult.realm === OMEN_REALM && !state.omenSeen) {
-              state.omenSeen = true;
-              state.omenDay = state.day;
-              state.omenRegion = cult.region;
-              var oreg = regionById[cult.region];
-              pushNews(state.day, 'milestone', '天象异动——有修士突破元婴，晋入化神！' + (oreg ? '（' + oreg.name + '）' : ''));
+            if (cult.realm >= OMEN_START_REALM) {
+              var omenSeenForRealm = false;
+              for (var oi = 0; oi < state.omens.length; oi++) {
+                if (state.omens[oi].realm === cult.realm) { omenSeenForRealm = true; break; }
+              }
+              if (!omenSeenForRealm) {
+                state.omens.push({ realm: cult.realm, day: state.day, region: cult.region });
+                var oreg = regionById[cult.region];
+                pushNews(state.day, 'milestone', '天象异动——' + omenTitleFor(cult.realm) + (oreg ? '（' + oreg.name + '）' : ''));
+              }
             }
             if (cult.realm === HEDAO_REALM) hedaoReached = true;
           }
@@ -2829,6 +2868,7 @@
     },
     rateFor: rateFor,
     thresholdsFor: thresholdsFor,
+    omenTitleFor: omenTitleFor,
     computeQiSettlement: computeQiSettlement,
     ENDINGS: ENDINGS,
     DIFFICULTIES: DIFFICULTIES,
@@ -2889,7 +2929,7 @@
       REALM_SUSCEPTIBILITY: REALM_SUSCEPTIBILITY,
       VEIN_COEFF: VEIN_COEFF,
       CULTIVATION_INITIAL_COUNTS: CULTIVATION_INITIAL_COUNTS,
-      OMEN_REALM: OMEN_REALM,
+      OMEN_START_REALM: OMEN_START_REALM,
       HEDAO_REALM: HEDAO_REALM
     }
   };
