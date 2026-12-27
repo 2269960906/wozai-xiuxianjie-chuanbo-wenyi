@@ -138,10 +138,125 @@
     byId[rt.b][rt.type].push(rt.a);
   }
 
+  // §5.8B B1/B2：天庭九重天与地府十殿数据（坐标 1000x551 逻辑系，对齐 assets/heaven-map.jpg / underworld-map.jpg 1792x1024）
+  var HEAVEN_LAYERS = [
+    { layer: 1, name: '太霄·大罗天', short: '一重天', suscept: 0.22 },
+    { layer: 2, name: '紫霄·凌霄天', short: '二重天', suscept: 0.29 },
+    { layer: 3, name: '琅霄·瑶池天', short: '三重天', suscept: 0.36 },
+    { layer: 4, name: '玉霄·兜率天', short: '四重天', suscept: 0.44 },
+    { layer: 5, name: '景霄·广寒天', short: '五重天', suscept: 0.53 },
+    { layer: 6, name: '丹霄·星斗天', short: '六重天', suscept: 0.63 },
+    { layer: 7, name: '碧霄·雷部天', short: '七重天', suscept: 0.74 },
+    { layer: 8, name: '青霄·南天门', short: '八重天', suscept: 0.86 },
+    { layer: 9, name: '神霄·接引天', short: '九重天', suscept: 1.00 }
+  ];
+
+  // 16 宫：zhen=真仙 / jin=金仙 / daluo=大罗（仅大罗宫 1 位）；eye=周天净世阵眼宫；thunder=天雷诛邪源头
+  var HEAVEN_PALACES = [
+    { id: 'daluo',    name: '大罗宫',   layer: 1, x: 536, y: 108, glyph: '罗', zhen: 0,    jin: 0,   daluo: 1, eye: false, thunder: false, daluoName: '昊天' },
+    { id: 'lingxiao', name: '凌霄宝殿', layer: 2, x: 452, y: 165, glyph: '霄', zhen: 3200, jin: 800, daluo: 0, eye: false, thunder: false },
+    { id: 'tongming', name: '通明殿',   layer: 2, x: 622, y: 180, glyph: '明', zhen: 2400, jin: 600, daluo: 0, eye: false, thunder: false },
+    { id: 'yaochi',   name: '瑶池',     layer: 3, x: 345, y: 200, glyph: '瑶', zhen: 4740, jin: 260, daluo: 0, eye: false, thunder: false },
+    { id: 'pantao',   name: '蟠桃园',   layer: 3, x: 725, y: 222, glyph: '蟠', zhen: 3780, jin: 220, daluo: 0, eye: false, thunder: false },
+    { id: 'doushuai', name: '兜率宫',   layer: 4, x: 215, y: 238, glyph: '兜', zhen: 5760, jin: 240, daluo: 0, eye: true,  thunder: false },
+    { id: 'danfang',  name: '丹房',     layer: 4, x: 391, y: 250, glyph: '丹', zhen: 4800, jin: 200, daluo: 0, eye: true,  thunder: false },
+    { id: 'guanghan', name: '广寒宫',   layer: 5, x: 120, y: 330, glyph: '寒', zhen: 5820, jin: 180, daluo: 0, eye: false, thunder: false },
+    { id: 'tianhe',   name: '天河渡',   layer: 5, x: 435, y: 305, glyph: '河', zhen: 5860, jin: 140, daluo: 0, eye: false, thunder: false },
+    { id: 'doubu',    name: '斗部星宫', layer: 6, x: 786, y: 340, glyph: '斗', zhen: 7740, jin: 260, daluo: 0, eye: true,  thunder: false },
+    { id: 'ziwei',    name: '紫微垣',   layer: 6, x: 700, y: 380, glyph: '微', zhen: 6760, jin: 240, daluo: 0, eye: true,  thunder: false },
+    { id: 'leibu',    name: '雷部',     layer: 7, x: 270, y: 405, glyph: '雷', zhen: 8740, jin: 260, daluo: 0, eye: false, thunder: true },
+    { id: 'leichi',   name: '雷池',     layer: 7, x: 150, y: 445, glyph: '池', zhen: 6820, jin: 180, daluo: 0, eye: false, thunder: true },
+    { id: 'nantian',  name: '南天门',   layer: 8, x: 463, y: 420, glyph: '天', zhen: 9800, jin: 200, daluo: 0, eye: false, thunder: false },
+    { id: 'jieyin',   name: '接引云台', layer: 9, x: 635, y: 462, glyph: '引', zhen: 8880, jin: 120, daluo: 0, eye: false, thunder: false },
+    { id: 'yunmen',   name: '云门关',   layer: 9, x: 475, y: 482, glyph: '关', zhen: 7900, jin: 100, daluo: 0, eye: false, thunder: false }
+  ];
+
+  // 同层云路 7 条 + 相邻重天天门云桥 15 条（gate = 上层重天编号 1..8；gate 1 需大道动摇后开启）
+  var HEAVEN_ROUTES = [
+    { a: 'lingxiao', b: 'tongming', type: 'cloud', gate: 0 },
+    { a: 'yaochi',   b: 'pantao',   type: 'cloud', gate: 0 },
+    { a: 'doushuai', b: 'danfang',  type: 'cloud', gate: 0 },
+    { a: 'tianhe',   b: 'guanghan', type: 'cloud', gate: 0 },
+    { a: 'doubu',    b: 'ziwei',    type: 'cloud', gate: 0 },
+    { a: 'leibu',    b: 'leichi',   type: 'cloud', gate: 0 },
+    { a: 'jieyin',   b: 'yunmen',   type: 'cloud', gate: 0 },
+    { a: 'daluo',    b: 'lingxiao', type: 'bridge', gate: 1 },
+    { a: 'daluo',    b: 'tongming', type: 'bridge', gate: 1 },
+    { a: 'lingxiao', b: 'yaochi',   type: 'bridge', gate: 2 },
+    { a: 'tongming', b: 'pantao',   type: 'bridge', gate: 2 },
+    { a: 'yaochi',   b: 'doushuai', type: 'bridge', gate: 3 },
+    { a: 'pantao',   b: 'danfang',  type: 'bridge', gate: 3 },
+    { a: 'doushuai', b: 'guanghan', type: 'bridge', gate: 4 },
+    { a: 'danfang',  b: 'tianhe',   type: 'bridge', gate: 4 },
+    { a: 'tianhe',   b: 'ziwei',    type: 'bridge', gate: 5 },
+    { a: 'tianhe',   b: 'doubu',    type: 'bridge', gate: 5 },
+    { a: 'ziwei',    b: 'leibu',    type: 'bridge', gate: 6 },
+    { a: 'leibu',    b: 'nantian',  type: 'bridge', gate: 7 },
+    { a: 'leichi',   b: 'nantian',  type: 'bridge', gate: 7 },
+    { a: 'nantian',  b: 'yunmen',   type: 'bridge', gate: 8 },
+    { a: 'nantian',  b: 'jieyin',   type: 'bridge', gate: 8 }
+  ];
+
+  // 地府 18 节点：yanwang=阎王 / panguan=判官 / yinchai=阴差 / guizu=鬼卒游魂 / dizang=地藏王（不染疫）
+  var UNDERWORLD_NODES = [
+    { id: 'guimen',   name: '鬼门关',               short: '鬼门关',   kind: 'landmark', x: 103, y: 129, glyph: '门', yanwang: 0, panguan: 0,  yinchai: 200, guizu: 8000, dizang: 0, suscept: 1.00 },
+    { id: 'huangquan', name: '黄泉路',              short: '黄泉路',   kind: 'landmark', x: 218, y: 178, glyph: '泉', yanwang: 0, panguan: 0,  yinchai: 150, guizu: 6000, dizang: 0, suscept: 0.94 },
+    { id: 'wangxiang', name: '望乡台',              short: '望乡台',   kind: 'landmark', x: 273, y: 135, glyph: '望', yanwang: 0, panguan: 0,  yinchai: 0,   guizu: 4000, dizang: 0, suscept: 0.88 },
+    { id: 'sansheng', name: '三生石',               short: '三生石',   kind: 'landmark', x: 313, y: 194, glyph: '石', yanwang: 0, panguan: 0,  yinchai: 0,   guizu: 3000, dizang: 0, suscept: 0.86 },
+    { id: 'naihe',    name: '奈何桥',               short: '奈何桥',   kind: 'landmark', x: 346, y: 245, glyph: '桥', yanwang: 0, panguan: 0,  yinchai: 200, guizu: 5000, dizang: 0, suscept: 0.80 },
+    { id: 'mengpo',   name: '孟婆亭',               short: '孟婆亭',   kind: 'landmark', x: 251, y: 414, glyph: '婆', yanwang: 0, panguan: 0,  yinchai: 100, guizu: 2000, dizang: 0, suscept: 0.78 },
+    { id: 'lianhua',  name: '莲花池',               short: '莲花池',   kind: 'landmark', x: 709, y: 406, glyph: '莲', yanwang: 0, panguan: 0,  yinchai: 100, guizu: 1000, dizang: 1, suscept: 0.70, azure: true, dizangName: '地藏王' },
+    { id: 'lunhui',   name: '轮回台',               short: '轮回台',   kind: 'landmark', x: 820, y: 108, glyph: '轮', yanwang: 0, panguan: 0,  yinchai: 200, guizu: 5000, dizang: 0, suscept: 0.74, labelPos: 'left' },
+    { id: 'h1',  hall: 1,  king: '秦广王', name: '一殿·秦广王殿', short: '一殿', kind: 'hall', alias: '孽镜台', x: 346, y: 86,  glyph: '秦', yanwang: 1, panguan: 80, yinchai: 250, guizu: 8000, dizang: 0, suscept: 0.86 },
+    { id: 'h2',  hall: 2,  king: '楚江王', name: '二殿·楚江王殿', short: '二殿', kind: 'hall', x: 407, y: 70,  glyph: '楚', yanwang: 1, panguan: 60, yinchai: 200, guizu: 7000, dizang: 0, suscept: 0.80 },
+    { id: 'h3',  hall: 3,  king: '宋帝王', name: '三殿·宋帝王殿', short: '三殿', kind: 'hall', x: 463, y: 94,  glyph: '宋', yanwang: 1, panguan: 60, yinchai: 200, guizu: 7000, dizang: 0, suscept: 0.74 },
+    { id: 'h4',  hall: 4,  king: '五官王', name: '四殿·五官王殿', short: '四殿', kind: 'hall', x: 547, y: 68,  glyph: '五', yanwang: 1, panguan: 60, yinchai: 200, guizu: 6000, dizang: 0, suscept: 0.68 },
+    { id: 'h5',  hall: 5,  king: '阎罗王', name: '五殿·阎罗王殿', short: '五殿', kind: 'hall', x: 575, y: 178, glyph: '阎', yanwang: 1, panguan: 80, yinchai: 250, guizu: 8000, dizang: 0, suscept: 0.62 },
+    { id: 'h6',  hall: 6,  king: '卞城王', name: '六殿·卞城王殿', short: '六殿', kind: 'hall', x: 642, y: 81,  glyph: '卞', yanwang: 1, panguan: 50, yinchai: 200, guizu: 6000, dizang: 0, suscept: 0.56 },
+    { id: 'h7',  hall: 7,  king: '泰山王', name: '七殿·泰山王殿', short: '七殿', kind: 'hall', x: 742, y: 75,  glyph: '泰', yanwang: 1, panguan: 50, yinchai: 200, guizu: 6000, dizang: 0, suscept: 0.52 },
+    { id: 'h8',  hall: 8,  king: '都市王', name: '八殿·都市王殿', short: '八殿', kind: 'hall', x: 848, y: 199, glyph: '都', yanwang: 1, panguan: 50, yinchai: 200, guizu: 5000, dizang: 0, suscept: 0.48 },
+    { id: 'h9',  hall: 9,  king: '平等王', name: '九殿·平等王殿', short: '九殿', kind: 'hall', x: 781, y: 344, glyph: '平', yanwang: 1, panguan: 50, yinchai: 200, guizu: 5000, dizang: 0, suscept: 0.44 },
+    { id: 'h10', hall: 10, king: '转轮王', name: '十殿·转轮王殿', short: '十殿', kind: 'hall', x: 871, y: 145, glyph: '轮', yanwang: 1, panguan: 60, yinchai: 300, guizu: 6000, dizang: 0, suscept: 0.40 }
+  ];
+
+  // 地标冥途 10 条 + 十殿殿链 9 条（door=1..9 对应 h1→h2 … h9→h10）+ 后门 h9↔lunhui
+  var UNDERWORLD_ROUTES = [
+    { a: 'guimen',    b: 'huangquan', type: 'path' },
+    { a: 'huangquan', b: 'wangxiang', type: 'path' },
+    { a: 'huangquan', b: 'sansheng',  type: 'path' },
+    { a: 'huangquan', b: 'naihe',     type: 'path' },
+    { a: 'wangxiang', b: 'naihe',     type: 'path' },
+    { a: 'sansheng',  b: 'naihe',     type: 'path' },
+    { a: 'naihe',     b: 'mengpo',    type: 'path' },
+    { a: 'naihe',     b: 'h1',        type: 'path' },
+    { a: 'mengpo',    b: 'lianhua',   type: 'path' },
+    { a: 'mengpo',    b: 'lunhui',    type: 'path' },
+    { a: 'h1',  b: 'h2',  type: 'door', door: 1 },
+    { a: 'h2',  b: 'h3',  type: 'door', door: 2 },
+    { a: 'h3',  b: 'h4',  type: 'door', door: 3 },
+    { a: 'h4',  b: 'h5',  type: 'door', door: 4 },
+    { a: 'h5',  b: 'h6',  type: 'door', door: 5 },
+    { a: 'h6',  b: 'h7',  type: 'door', door: 6 },
+    { a: 'h7',  b: 'h8',  type: 'door', door: 7 },
+    { a: 'h8',  b: 'h9',  type: 'door', door: 8 },
+    { a: 'h9',  b: 'h10', type: 'door', door: 9 },
+    { a: 'h9',  b: 'lunhui', type: 'backdoor' }
+  ];
+
+  var heavenById = indexRegions(HEAVEN_PALACES);
+  var underworldById = indexRegions(UNDERWORLD_NODES);
+
   return {
     GROUPS: GROUPS,
     REGIONS: regions,
     ROUTES: routes,
-    byId: byId
+    byId: byId,
+    HEAVEN_LAYERS: HEAVEN_LAYERS,
+    HEAVEN_PALACES: HEAVEN_PALACES,
+    HEAVEN_ROUTES: HEAVEN_ROUTES,
+    HEAVEN_BY_ID: heavenById,
+    UNDERWORLD_NODES: UNDERWORLD_NODES,
+    UNDERWORLD_ROUTES: UNDERWORLD_ROUTES,
+    UNDERWORLD_BY_ID: underworldById
   };
 });
