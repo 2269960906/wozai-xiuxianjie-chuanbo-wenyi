@@ -102,7 +102,7 @@
   // §5.8B B1/B2：天庭九重天与地府十殿规则常量（数值经 balance-sim 标定，详见 AGENTS.md §5.8B）
   var REALM_BETA_MULT = 2.2;            // 两界传播率相对人界基准的倍率
   var REALM_GAMMA_MULT = 0.55;          // 两界康复率倍率（仙体/鬼体恢复更快）
-  var REALM_ALPHA_MULT = 0.50;          // 两界致死率倍率（致命伤减半）
+  var REALM_ALPHA_MULT = 0.12;          // 两界致死率倍率（仙躯鬼体耐死，避免高致死升级把流行压熄导致动摇/染疫判不了）
   var REALM_NEIGHBOR_CARRY = 0.85;      // 相邻节点感染力折算系数
   var REALM_SPREAD_DIFF = { easy: 0.85, normal: 1.0, hard: 1.10 };   // 两界传播难度乘区
   var REALM_PURGE_DIFF = { easy: 0.80, normal: 1.0, hard: 1.25 };    // 两界反制条难度乘区
