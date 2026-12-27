@@ -6,3 +6,7 @@ Thumbs.db
 # 原版研究导出物（按项目铁律不纳入仓库，仅保留报告）
 docs/plagueinc-rea-notes/*
 !docs/plagueinc-rea-notes/REPORT.md
+
+# 无头浏览器回归的临时产物（可用 design/tools/*-harness 重新生成；不进 gh-pages）
+wozai-xiuxianjie-chuanbo-wenyi/_shot_*.html
+.e2e-out/

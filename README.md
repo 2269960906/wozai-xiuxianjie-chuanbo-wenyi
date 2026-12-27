@@ -71,7 +71,9 @@ wozai-xiuxianjie-chuanbo-wenyi/
 └─ tools/balance-sim.mjs 平衡模拟（固定策略 bot 批量跑局）
 
 docs/                    调研、画风规范与验收记录
+tools/                   同步脚本 sync-gh-pages.sh/.bat 与无头 Chrome 回归脚本 e2e/
 AGENTS.md                项目总纲（约束、方案与进度）
+HANDOFF.md               换 agent 交接手册（现状、发布流程、验证命令与已知坑）
 ```
 
 ---
@@ -92,6 +94,7 @@ node tools/balance-sim.mjs 200        # 平衡模拟：每档每界 200 局，�
 
 ## 文档
 
+- [HANDOFF.md](./HANDOFF.md)：换 agent 交接手册 —— 当前云端状态、快速上手、发布链路、验证命令、已知坑与 backlog
 - [AGENTS.md](./AGENTS.md)：项目总纲 —— 版权边界、原创原则、系统设计与逐项实现记录
 - [docs/游戏界面调研与开始界面优化.md](./docs/游戏界面调研与开始界面优化.md)：界面调研、主菜单流程与验收记录
 - [docs/全局水墨写意画风规范.md](./docs/全局水墨写意画风规范.md)：画风规范与令牌迁移
