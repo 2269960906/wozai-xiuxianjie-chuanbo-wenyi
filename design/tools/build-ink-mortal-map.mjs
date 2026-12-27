@@ -1,5 +1,6 @@
 // 人界水墨概念图叠绘：AI 水墨底图 + data.js 真实坐标节点/航线，输出 SVG
-// 用法：node design/tools/build-ink-mortal-map.mjs
+// 色斑同步（2026-12-26）：海湾/小岛改用 build-ink-world-base.mjs 的墨融画法（不规则岸线+羽化洇边+双档岩色），与运行底图一致
+// 用法：node design/tools/build-ink-mortal-map.mjs → 无头 Chrome 截图 ink-mortal-map-annotated.svg
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -42,13 +43,16 @@ function mulberry32(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-function isletPath(cx, cy, r, seed) {
+// 不规则卵石轮廓（同 build-ink-world-base.mjs）：n 顶点 + 半径抖动 + Q 平滑
+function blobPath(cx, cy, rx, ry, seed, opts) {
+  const o = opts || {};
   const rnd = mulberry32(seed);
-  const n = 9, pts = [];
+  const n = o.n || 10, lo = o.lo ?? 0.68, hi = o.hi ?? 0.52;
+  const pts = [];
   for (let i = 0; i < n; i++) {
     const ang = (i / n) * Math.PI * 2;
-    const rad = r * (0.72 + rnd() * 0.5);
-    pts.push([cx + Math.cos(ang) * rad * 1.15, cy + Math.sin(ang) * rad]);
+    const rad = lo + rnd() * hi;
+    pts.push([cx + Math.cos(ang) * rx * rad, cy + Math.sin(ang) * ry * rad, ang]);
   }
   let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
   for (let i = 0; i < n; i++) {
@@ -56,7 +60,7 @@ function isletPath(cx, cy, r, seed) {
     const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
     d += ` Q ${p[0].toFixed(1)} ${p[1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`;
   }
-  return d + ' Z';
+  return { d: d + ' Z', pts };
 }
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -65,16 +69,36 @@ const parts = [];
 // 1) 底图
 parts.push(`<image href="ink-mortal-base.png" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/>`);
 
-// 2) 纸色海湾（锐边，靠陆块轮廓自然成岸）
+// 2) 暮港纸色海湾：不规则岸线、冷调水面、环缘浅滩晕、湾内水纹（同运行底图墨融画法）
 for (const t of INLETS) {
   const r = byId[t.id];
-  parts.push(`<ellipse cx="${(px(r) + t.dx * SX).toFixed(1)}" cy="${py(r).toFixed(1)}" rx="${(t.rx * SX).toFixed(1)}" ry="${(t.ry * SY).toFixed(1)}" fill="#E5DCC7"/>`);
+  const cx = px(r) + t.dx * SX, cy = py(r);
+  const bay = blobPath(cx, cy, t.rx * SX, t.ry * SY, 7000 + Math.round(cx), { n: 16, lo: 0.72, hi: 0.5 });
+  parts.push(`<path d="${bay.d}" fill="#D5C2A5" filter="url(#feather)"/>`);
+  parts.push(`<path d="${bay.d}" fill="none" stroke="#A9B7C2" stroke-opacity="0.32" stroke-width="7" filter="url(#bleed)"/>`);
+  const rnd = mulberry32(Math.round(cx * 7 + cy));
+  for (let i = 0; i < 4; i++) {
+    const wx = cx + (rnd() - 0.4) * t.rx * SX * 0.85, wy = cy + (rnd() - 0.5) * t.ry * SY * 0.8;
+    const wl = 10 + rnd() * 14;
+    parts.push(`<path d="M ${wx.toFixed(1)} ${wy.toFixed(1)} q ${(wl / 2).toFixed(1)} -3 ${wl.toFixed(1)} 0" fill="none" stroke="#7E93A6" stroke-opacity="0.5" stroke-width="1.1" stroke-linecap="round"/>`);
+  }
 }
 
-// 3) 补画小岛
+// 3) 补画墨岛：洇墨光晕 + 双档岩色渐变石体 + 墨线勾边 + 淡色笔触
 ISLETS.forEach((s, i) => {
   const r = byId[s.id];
-  parts.push(`<path d="${isletPath(px(r), py(r), s.r * SX, 1000 + i * 77)}" fill="#4C463C" opacity="0.85" stroke="#1C1915" stroke-width="1.2"/>`);
+  const cx = px(r), cy = py(r), rr = s.r * SX;
+  const blob = blobPath(cx, cy, rr, rr * 0.88, 1000 + i * 77, { n: 11, lo: 0.66, hi: 0.56 });
+  const halo = blobPath(cx, cy + rr * 0.1, rr * 1.3, rr * 1.15, 1000 + i * 77, { n: 11, lo: 0.66, hi: 0.56 });
+  parts.push(`<path d="${halo.d}" fill="#8C8678" opacity="0.3" filter="url(#bleed)"/>`);
+  parts.push(`<path d="${blob.d}" fill="url(#rockGrad)" opacity="0.94" stroke="#1C1915" stroke-opacity="0.8" stroke-width="1.3"/>`);
+  const rnd = mulberry32(2000 + i * 31);
+  for (let k = 0; k < 3; k++) {
+    const ang = rnd() * Math.PI * 2, dist = rr * (0.15 + rnd() * 0.4);
+    const tx = cx + Math.cos(ang) * dist, ty = cy + Math.sin(ang) * dist * 0.85;
+    const tl = rr * (0.25 + rnd() * 0.3);
+    parts.push(`<path d="M ${(tx - tl / 2).toFixed(1)} ${ty.toFixed(1)} l ${tl.toFixed(1)} ${(-tl * 0.25).toFixed(1)}" fill="none" stroke="#A39B89" stroke-opacity="0.55" stroke-width="1" stroke-linecap="round"/>`);
+  }
 });
 
 // 4) 航线
@@ -111,7 +135,14 @@ const legend = data.GROUPS.map((g, i) =>
 parts.push(`<g>${legend}<text x="40" y="${H - 26}" font-family="KaiTi,STKaiti,serif" font-size="14" fill="#4C463C" stroke="#F5F1E8" stroke-width="3" paint-order="stroke">墨线=陆路 · 天青虚线=海路 · 灰点线=鹤路 · 节点坐标取自 src/data.js（1000×551）</text></g>`);
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-<defs><filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter></defs>
+<defs>
+<filter id="feather" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.8"/></filter>
+<filter id="bleed" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter>
+<linearGradient id="rockGrad" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#6B6558"/><stop offset="0.55" stop-color="#4C463C"/><stop offset="1" stop-color="#332F26"/>
+</linearGradient>
+</defs>
 <rect width="${W}" height="${H}" fill="#E5DCC7"/>
 ${parts.join('\n')}
 </svg>`;
