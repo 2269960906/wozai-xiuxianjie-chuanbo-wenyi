@@ -906,20 +906,38 @@ test('M5：损坏或非法的存档被拒绝，且不破坏当前对局', () => 
   expectReject(s => { s.state.regions[0].cultivators = []; return s; }, '地区修士统计长度不符');
   expectReject(s => { s.state.regions[0].cultivators[3] = -1; return s; }, '地区修士统计为负');
   expectReject(s => { delete s.state.regions[0].cultivators; return s; }, '地区修士统计缺失');
-  expectReject(s => { delete s.state.omenSeen; return s; }, '化神异象标记缺失');
-  expectReject(s => { s.state.omenSeen = 'yes'; return s; }, '化神异象标记非布尔');
-  expectReject(s => { s.state.omenSeen = true; s.state.omenDay = null; s.state.omenRegion = null; return s; }, '化神异象记录不完整');
+  expectReject(s => { delete s.state.omens; return s; }, '异象记录缺失');
+  expectReject(s => { s.state.omens = 'bad'; return s; }, '异象记录非数组');
+  expectReject(s => { s.state.omens = [null]; return s; }, '异象条目无效');
+  expectReject(s => { s.state.omens = [{ realm: 3, day: 0, region: 'qinglan' }]; return s; }, '异象境界越界（低于元婴）');
+  expectReject(s => { s.state.omens = [{ realm: 11, day: 0, region: 'qinglan' }]; return s; }, '异象境界越界（超合道）');
+  expectReject(s => { s.state.omens = [{ realm: 4.5, day: 0, region: 'qinglan' }]; return s; }, '异象境界非整数');
+  expectReject(s => { s.state.omens = [{ realm: 4, day: 0, region: 'qinglan' }, { realm: 4, day: 1, region: 'qinglan' }]; return s; }, '异象境界重复');
+  expectReject(s => { s.state.omens = [{ realm: 4, day: s.state.day + 1, region: 'qinglan' }]; return s; }, '异象天数越界');
+  expectReject(s => { s.state.omens = [{ realm: 4, day: -1, region: 'qinglan' }]; return s; }, '异象天数为负');
+  expectReject(s => { s.state.omens = [{ realm: 4, day: 0, region: 'atlantis' }]; return s; }, '异象地区未知');
   expectReject(s => {
-    s.state.omenSeen = false; s.state.omenDay = null; s.state.omenRegion = null;
+    s.state.omens = [];
     s.state.cultivators[0].realm = 5; s.state.cultivators[0].progress = 0;
     return s;
   }, '化神异象记录缺失');
+  expectReject(s => {
+    s.state.omens = [{ realm: 5, day: 0, region: 'qinglan' }];
+    s.state.cultivators[0].realm = 6; s.state.cultivators[0].progress = 0;
+    return s;
+  }, '炼虚异象记录缺失');
   expectReject(s => { s.state.status = 'lost'; s.state.ending = 'hedao'; return s; }, '合道结局缺少合道修士');
   expectReject(s => {
-    s.state.omenSeen = true; s.state.omenDay = 0; s.state.omenRegion = 'qinglan';
+    s.state.omens = [{ realm: 10, day: 0, region: 'qinglan' }];
     s.state.cultivators[0].realm = 10; s.state.cultivators[0].progress = 0;
     return s;
   }, '合道修士与结局不一致');
+  expectReject(s => {
+    s.state.status = 'lost'; s.state.ending = 'hedao';
+    s.state.omens = [5, 6, 7, 8, 9].map(realm => ({ realm, day: 0, region: 'qinglan' }));
+    s.state.cultivators[0].realm = 10; s.state.cultivators[0].progress = 0;
+    return s;
+  }, '合道异象记录缺失');
 
   // 损坏读档失败后，原对局仍可正常继续
   const dayBefore = target.state.day;
@@ -1091,54 +1109,105 @@ test('§5.8A3：修士染疫停滞与境界抗性影响染疫、陨落概率', (
   }
 });
 
-test('§5.8A3：化神首次异象、存档续写与合道结局优先级', () => {
+test('§5.8A3：元婴及以上逐境界首次异象、同刻多条、存档续写与合道结局优先级', () => {
   const game = Engine.createGame({ seed: 1, difficulty: 'normal' });
-  const nascent = game.state.cultivators.filter(c => c.realm === 4);
-  assert.equal(nascent.length, 3);
-  nascent[0].progress = Engine.CULTIVATION_THRESHOLDS[4] - 0.5;
-  for (let i = 1; i < nascent.length; i++) nascent[i].progress = 0;
-  game.tick();
-  assert.equal(nascent[0].realm, 5);
-  assert.equal(game.state.omenSeen, true);
-  assert.equal(game.state.omenDay, 1);
-  assert.equal(game.state.omenRegion, nascent[0].region);
-  const omens = game.state.news.filter(n => n.text.includes('天象异动'));
-  assert.equal(omens.length, 1);
-  assert.ok(omens[0].text.includes('有修士突破元婴，晋入化神'));
-  assert.ok(omens[0].text.includes(game.getRegion(nascent[0].region).name));
+  assert.deepEqual(game.state.omens, []);
+  for (const c of game.state.cultivators) c.progress = 0;
+  const cores = game.state.cultivators.filter(c => c.realm === 3);
+  assert.ok(cores.length >= 2);
+  const omenNews = () => game.state.news.filter(n => n.text.includes('天象异动'));
 
-  // 再次有人突破化神：不重置首次异象标志与地区
-  nascent[1].progress = Engine.CULTIVATION_THRESHOLDS[4] - 0.5;
+  // 首次晋入元婴（金丹→元婴）：触发异象
+  cores[0].progress = Engine.CULTIVATION_THRESHOLDS[3] - 0.5;
   game.tick();
-  assert.equal(nascent[1].realm, 5);
-  assert.equal(game.state.omenDay, 1);
-  assert.equal(game.state.omenRegion, nascent[0].region);
-  assert.equal(game.state.news.filter(n => n.text.includes('天象异动')).length, 1);
+  assert.equal(cores[0].realm, 4);
+  assert.equal(game.state.omens.length, 1);
+  assert.equal(game.state.omens[0].realm, 4);
+  assert.equal(game.state.omens[0].day, 1);
+  assert.equal(game.state.omens[0].region, cores[0].region);
+  assert.equal(Engine.omenTitleFor(4), '有修士突破金丹，晋入元婴！');
+  assert.equal(omenNews().length, 1);
+  assert.ok(omenNews()[0].text.includes('有修士突破金丹，晋入元婴'));
+  assert.ok(omenNews()[0].text.includes(game.getRegion(cores[0].region).name));
 
-  // 存档往返：修士个体、修行 RNG、异象标志均逐位一致
+  // 再次有人晋入元婴：不重复触发，也不改写首次记录
+  for (const c of game.state.cultivators) if (c !== cores[1]) c.progress = 0;
+  cores[1].progress = Engine.CULTIVATION_THRESHOLDS[3] - 0.5;
+  game.tick();
+  assert.equal(cores[1].realm, 4);
+  assert.equal(game.state.omens.length, 1);
+  assert.equal(omenNews().length, 1);
+
+  // 逐境界：元婴→化神→炼虚→合体→大乘→渡劫，每个境界仅首次触发
+  const runner = game.state.cultivators.find(c => c.realm === 4);
+  const chain = [
+    { from: 4, to: 5, title: '有修士突破元婴，晋入化神！' },
+    { from: 5, to: 6, title: '有修士突破化神，晋入炼虚！' },
+    { from: 6, to: 7, title: '有修士突破炼虚，晋入合体！' },
+    { from: 7, to: 8, title: '有修士突破合体，晋入大乘！' },
+    { from: 8, to: 9, title: '有修士突破大乘，晋入渡劫！' }
+  ];
+  for (const step of chain) {
+    for (const c of game.state.cultivators) if (c !== runner) c.progress = 0;
+    runner.progress = Engine.CULTIVATION_THRESHOLDS[step.from] - 0.5;
+    const newsBefore = omenNews().length;
+    game.tick();
+    assert.equal(runner.realm, step.to);
+    assert.equal(Engine.omenTitleFor(step.to), step.title);
+    assert.equal(game.state.omens.length, step.to - 3);
+    const last = game.state.omens[game.state.omens.length - 1];
+    assert.equal(last.realm, step.to);
+    assert.equal(last.day, game.state.day);
+    assert.equal(last.region, runner.region);
+    assert.equal(omenNews().length, newsBefore + 1);
+    assert.ok(omenNews()[omenNews().length - 1].text.includes(step.title));
+  }
+  assert.equal(omenNews().length, 6);
+
+  // 存档往返：异象记录、修士个体、修行 RNG 均逐位一致
   const loaded = Engine.loadGame(JSON.stringify(game.exportSave()));
-  assert.equal(loaded.state.omenSeen, true);
-  assert.equal(loaded.state.omenDay, 1);
-  assert.equal(loaded.state.omenRegion, nascent[0].region);
+  assert.equal(loaded.exportSave().v, Engine.SAVE_VERSION);
+  assert.deepEqual(loaded.state.omens, game.state.omens);
   assert.deepEqual(loaded.state.cultivators, game.state.cultivators);
   assert.equal(loaded.state.cultivationRngState, game.state.cultivationRngState);
   for (let i = 0; i < 10; i++) { game.tick(); loaded.tick(); }
   assert.equal(loaded.toJSON(), game.toJSON());
 
+  // 同一天两位修士分别晋入元婴与化神：两条异象同日各记一次
+  const multi = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  for (const c of multi.state.cultivators) c.progress = 0;
+  const mA = multi.state.cultivators.find(c => c.realm === 4);
+  const mB = multi.state.cultivators.find(c => c.realm === 3);
+  mA.progress = Engine.CULTIVATION_THRESHOLDS[4] - 0.5;
+  mB.progress = Engine.CULTIVATION_THRESHOLDS[3] - 0.5;
+  multi.tick();
+  assert.equal(mA.realm, 5);
+  assert.equal(mB.realm, 4);
+  assert.equal(multi.state.omens.length, 2);
+  assert.deepEqual(multi.state.omens.map(o => o.realm).sort((x, y) => x - y), [4, 5]);
+  assert.ok(multi.state.omens.every(o => o.day === 1));
+  assert.equal(multi.state.news.filter(n => n.text.includes('天象异动')).length, 2);
+  const multiLoaded = Engine.loadGame(JSON.stringify(multi.exportSave()));
+  assert.deepEqual(multiLoaded.state.omens, multi.state.omens);
+
   // 合道优先级高于解药：同一日解药到 100% 与有人晋入合道同时发生，应判合道失败
   const g = Engine.createGame({ seed: 1, difficulty: 'normal' });
+  for (const c of g.state.cultivators) c.progress = 0;
   const target = g.state.cultivators[0];
   target.realm = 9;
   target.progress = Engine.CULTIVATION_THRESHOLDS[9] - 0.5;
-  g.state.omenSeen = true;
-  g.state.omenDay = 0;
-  g.state.omenRegion = target.region;
+  g.state.omens = [5, 6, 7, 8, 9].map(realm => ({ realm, day: 0, region: target.region }));
   g.state.cureStarted = true;
   g.state.cureStartDay = 0;
   g.state.cureProgress = 99.99;
   g.state.awareness = 100;
   g.tick();
   assert.equal(target.realm, 10);
+  assert.equal(Engine.omenTitleFor(10), '有修士渡劫功成，晋入合道！');
+  assert.equal(g.state.omens.length, 6);
+  assert.equal(g.state.omens[g.state.omens.length - 1].realm, 10);
+  assert.equal(g.state.omens[g.state.omens.length - 1].region, target.region);
+  assert.ok(g.state.news.some(n => n.text.includes('有修士渡劫功成，晋入合道')));
   assert.equal(g.state.cureProgress, 100, '同日本应达成解药');
   assert.equal(g.state.status, 'lost');
   assert.equal(g.state.ending, 'hedao', '合道结局应优先于解药');
@@ -1151,9 +1220,54 @@ test('§5.8A3：化神首次异象、存档续写与合道结局优先级', () =
 
   const hedaoLoaded = Engine.loadGame(JSON.stringify(g.exportSave()));
   assert.equal(hedaoLoaded.state.ending, 'hedao');
+  assert.deepEqual(hedaoLoaded.state.omens, g.state.omens);
   assert.equal(hedaoLoaded.state.cultivators.filter(c => c.realm === 10).length, 1);
   hedaoLoaded.tick();
   assert.equal(hedaoLoaded.state.day, 1, '合道终局后不再推进');
+});
+
+test('§5.8A3：v2–v5 旧档单次化神异象转换为逐境界异象记录', () => {
+  // 造一份 v5 旧档：无 omens，只有 omenSeen/omenDay/omenRegion（化神首次）
+  const base = Engine.createGame({ seed: 3, difficulty: 'normal' });
+  for (const c of base.state.cultivators) c.progress = 0;
+  const high = base.state.cultivators[0];
+  high.realm = 6;
+  high.progress = 0;
+  base.tick();
+  const v5 = JSON.parse(JSON.stringify(base.exportSave()));
+  v5.v = 5;
+  delete v5.state.omens;
+  v5.state.omenSeen = true;
+  v5.state.omenDay = 1;
+  v5.state.omenRegion = high.region;
+  const loaded = Engine.loadGame(v5);
+  assert.deepEqual(loaded.state.omens, [
+    { realm: 5, day: 1, region: high.region },
+    { realm: 6, day: 1, region: high.region }
+  ]);
+  assert.equal(loaded.exportSave().v, Engine.SAVE_VERSION);
+  loaded.tick();
+  assert.equal(loaded.state.day, 2);
+
+  // 仅有化神旧记录（无更高境界修士）时只补化神一条
+  const onlySpirit = Engine.createGame({ seed: 3, difficulty: 'normal' });
+  for (const c of onlySpirit.state.cultivators) c.progress = 0;
+  const asc = onlySpirit.state.cultivators.find(c => c.realm === 4);
+  asc.progress = Engine.CULTIVATION_THRESHOLDS[4] - 0.5;
+  onlySpirit.tick();
+  const v5b = JSON.parse(JSON.stringify(onlySpirit.exportSave()));
+  v5b.v = 5;
+  delete v5b.state.omens;
+  v5b.state.omenSeen = true;
+  v5b.state.omenDay = 1;
+  v5b.state.omenRegion = asc.region;
+  const loadedB = Engine.loadGame(v5b);
+  assert.deepEqual(loadedB.state.omens, [{ realm: 5, day: 1, region: asc.region }]);
+
+  // v5 旧档缺化神异象标记仍拒绝
+  const bad = JSON.parse(JSON.stringify(v5));
+  delete bad.state.omenSeen;
+  assert.throws(() => Engine.loadGame(bad), /存档/);
 });
 
 test('§5.8A3：v1 旧版存档载入时补齐初始修行状态', () => {
@@ -1164,6 +1278,7 @@ test('§5.8A3：v1 旧版存档载入时补齐初始修行状态', () => {
   raw.v = 1;
   delete raw.state.cultivationRngState;
   delete raw.state.cultivators;
+  delete raw.state.omens;
   delete raw.state.omenSeen;
   delete raw.state.omenDay;
   delete raw.state.omenRegion;
@@ -1180,7 +1295,7 @@ test('§5.8A3：v1 旧版存档载入时补齐初始修行状态', () => {
     alivePop += Math.floor(r.pop - r.D + 1e-6);
   }
   assert.equal(counts[0], alivePop - 1491);
-  assert.equal(loaded.state.omenSeen, false);
+  assert.deepEqual(loaded.state.omens, []);
   assert.equal(loaded.getHighestRealm().name, '元婴');
   assert.equal(loaded.exportSave().v, Engine.SAVE_VERSION);
   loaded.tick();
@@ -1849,8 +1964,8 @@ test('§5.8A3：凡人入道（无 → 练气）——确定性、结构约束�
   assert.ok(sim.entrants >= 250 && sim.entrants <= 900, '普通难度整局凡人入道应在 300–800 量级：' + sim.entrants);
 });
 
-test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机缘扩容、结算加成与存档 v5', () => {
-  assert.equal(Engine.SAVE_VERSION, 5);
+test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机缘扩容、结算加成与存档 v6', () => {
+  assert.equal(Engine.SAVE_VERSION, 6);
   assert.equal(MetaData.SHOP_ITEMS.length, 12);
   assert.deepEqual(MetaData.MODIFIER_KEYS, Engine.META_MODIFIER_KEYS);
   const ids = MetaData.SHOP_ITEMS.map(i => i.id);
@@ -1930,9 +2045,9 @@ test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机
   assert.equal(full.reason, 'stashFull');
   assert.ok(full.message.includes('5'));
 
-  // 存档 v4 往返逐位一致（含非零新字段与 5 条暂存）
+  // 存档往返逐位一致（含非零新字段与 5 条暂存）
   const loaded = Engine.loadGame(JSON.stringify(game.exportSave()));
-  assert.equal(game.exportSave().v, 5);
+  assert.equal(game.exportSave().v, Engine.SAVE_VERSION);
   assert.equal(loaded.toJSON(), game.toJSON());
   assert.equal(loaded.state.boonStash.length, 5);
   assert.equal(loaded.state.boonStashMax, 5);
@@ -1985,7 +2100,7 @@ test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机
   assert.equal(old3.state.boonRerollBonus, 0);
   assert.equal(old3.state.qiGainMult, 0);
   for (const k of Engine.META_MODIFIER_KEYS) assert.equal(old3.state.metaModifiers[k], 0);
-  assert.equal(old3.exportSave().v, 5);
+  assert.equal(old3.exportSave().v, Engine.SAVE_VERSION);
   old3.tick();
 
   // 灵气结算：胜局与负局均乘 (1 + qiGainMult)，首通 +25 不乘
@@ -2118,7 +2233,7 @@ test('§5.8B B1：天庭九重天初始化（16 宫 / 97,001 仙神 / 9 重天�
   assert.equal(loaded.state.phase, 'heaven');
   assert.equal(loaded.state.heaven.day, 0);
   assert.equal(loaded.getRealmInfo().totalPop, 97001);
-  assert.equal(loaded.exportSave().v, 5);
+  assert.equal(loaded.exportSave().v, Engine.SAVE_VERSION);
 });
 
 test('§5.8B B1：天门锁重（10% 开 / 3% 重封）、香火断绝与周天净世', () => {
@@ -2579,12 +2694,12 @@ test('§5.8B B2：阴差缉疫、轮回失序、阎王染疫与十殿蒙疫', ()
   assert.equal(rt.state.day, wEnd, '终局后不推进');
 });
 
-test('§5.8B：两界存档 v5 往返、v4 旧档初始化与坏档拒绝', () => {
+test('§5.8B：两界存档 v6 往返、v4 旧档初始化与坏档拒绝', () => {
   // 天庭往返
   const h = realmGame('heaven');
   for (let i = 0; i < 30; i++) h.tick();
   const hSave = JSON.parse(JSON.stringify(h.exportSave()));
-  assert.equal(hSave.v, 5);
+  assert.equal(hSave.v, 6);
   const hLoaded = Engine.loadGame(hSave);
   assert.equal(hLoaded.toJSON(), h.toJSON(), '天庭存档往返逐位一致');
   h.tick(); hLoaded.tick();
