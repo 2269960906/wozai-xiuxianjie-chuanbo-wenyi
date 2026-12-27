@@ -7,6 +7,7 @@
   <title>我在修仙界传播瘟疫 · 古代修仙疫情推演</title>
   <link rel="icon" type="image/jpeg" href="assets/pathogen-emblem.jpg">
   <link rel="stylesheet" href="src/styles.css">
+  <link rel="stylesheet" href="src/realm-ui.css">
 </head>
 <body>
   <div id="app">
@@ -38,18 +39,18 @@
     <div class="hud">
       <section class="statsbar" aria-label="全局数据">
         <div class="stat dna"><span class="k">DNA</span><span class="v" id="statDna">0</span></div>
-        <div class="stat inf"><span class="k">感染</span><span class="v" id="statInfected">0</span></div>
-        <div class="stat dead"><span class="k">死亡</span><span class="v" id="statDead">0</span></div>
-        <div class="stat cure"><span class="k">解药</span><span class="v" id="statCure">0%</span></div>
+        <div class="stat inf"><span class="k" id="lblInf">感染</span><span class="v" id="statInfected">0</span></div>
+        <div class="stat dead"><span class="k" id="lblDead">死亡</span><span class="v" id="statDead">0</span></div>
+        <div class="stat cure"><span class="k" id="lblCure">解药</span><span class="v" id="statCure">0%</span></div>
       </section>
 
       <section class="tracker" aria-label="全球态势">
         <div class="track">
-          <div class="track-head"><span>全球警觉</span><b id="alertVal">0</b></div>
+          <div class="track-head"><span id="lblAlert">全球警觉</span><b id="alertVal">0</b></div>
           <div class="bar"><div class="bar-fill alert-fill" id="alertBar"></div><i class="bar-mark" id="alertMark" title="解药研究启动门槛"></i></div>
         </div>
         <div class="track">
-          <div class="track-head"><span>联合解药</span><b id="cureVal">未启动</b></div>
+          <div class="track-head"><span id="lblCureTrack">联合解药</span><b id="cureVal">未启动</b></div>
           <div class="bar"><div class="bar-fill cure-fill" id="cureBar"></div></div>
         </div>
       </section>
@@ -63,6 +64,9 @@
 
     <main class="map-wrap" id="mapWrap">
       <canvas id="map" aria-label="虚构世界疫情地图"></canvas>
+      <canvas id="realmMap" class="realm-map-canvas" aria-label="两界疫情地图" hidden></canvas>
+      <div class="realm-banner" id="realmBanner" hidden></div>
+      <div class="realm-mech" id="realmMech" hidden></div>
       <div class="legend" id="legend"></div>
       <div class="hint" id="mapHint">点击地区选为零号疫区 · 空格暂停 · 1/2/3 调速</div>
       <div class="event-toast" id="eventToast" hidden>
@@ -371,13 +375,13 @@
         <button type="button" class="realm-option heaven" data-realm="heaven" aria-label="攻打天庭">
           <span class="ro-tag">上界 · 云海台阁</span>
           <strong class="ro-name">攻打天庭</strong>
-          <span class="ro-desc">踏云阶、叩南天门。仙人免疫强横，雷罚可清染区；窃取仙籍，方有可乘之机。</span>
+          <span class="ro-desc">踏云阶、叩南天门。仙神位格抗染，天雷诛邪、周天净世；十五宫尽染方可动摇大道，直取大罗。</span>
           <span class="ro-hover">移镜窥界 · 点选定格</span>
         </button>
         <button type="button" class="realm-option underworld" data-realm="underworld" aria-label="侵入地府">
           <span class="ro-tag">下界 · 黄泉冥途</span>
           <strong class="ro-name">侵入地府</strong>
-          <span class="ro-desc">循黄泉、入十八域环链。鬼口流动极速，判官簿化作勾魂册；与勾魂册竞逐生死。</span>
+          <span class="ro-desc">循黄泉、入十殿幽冥。鬼口流动极速，阴差缉疫、轮回失序；十殿阎王尽染即胜，与莲花池竞逐生死。</span>
           <span class="ro-hover">移镜窥界 · 点选定格</span>
         </button>
         <button type="button" class="realm-option mortal" data-realm="mortal_end" aria-label="留驻人界，就此收场">
@@ -398,7 +402,7 @@
           <button type="button" class="menu-btn primary" id="realmMenuBtn">返回山门</button>
         </div>
       </div>
-      <p class="realm-foot" id="realmFoot">半幅窥界 · 两界战局后续开放 · 留驻人界即刻收场</p>
+      <p class="realm-foot" id="realmFoot">移镜窥界 · 点选定格入局 · 留驻人界即刻收场</p>
     </div>
   </section>
 
@@ -517,7 +521,7 @@
       <div class="help-body">
         <section>
           <h3>终局</h3>
-          <p>让疫病传遍天下（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻天庭，或入地府（两界战局后续开放）。若在同一刻病亡已达世人两成五以上，则直接达成胜利「全球肃清」。若联合解药推进到 100%、有修士合道镇疫、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。</p>
+          <p>让疫病传遍人界（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻打天庭、侵入地府，或留驻人界就此收场（「人界独尊」）。若在同一刻病亡已达世人两成五以上，则直接达成胜利「全球肃清」。若联合解药推进到 100%、有修士合道镇疫、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。攻打天庭或侵入地府通关时，本局直接以两界终局结算，灵气奖励整体翻倍。</p>
         </section>
         <section>
           <h3>开局</h3>
@@ -536,6 +540,14 @@
           <p>警觉累积会推动各地提升防疫等级（1–3 级，依次关闭空运、海运、陆路），警觉越过门槛后联合解药启动。能力系可延缓解药、令康复者重新易感；传播系可突破封锁。解药进度到 100% 即告败。</p>
         </section>
         <section>
+          <h3>天庭 · 九重天</h3>
+          <p>踏入天庭后不再跑人界解药，改由「周天净世」计时：净世一旦推进便不可逆，满 100% 即败「周天荡疫」。疫气自九重天接引云台而起；某重天当前染疫达一成，通往上一重天的天门开启，回落至不足三成即重封。金色阵眼宫（兜率宫、丹房、斗部星宫、紫微垣）染疫达两成，会拖慢净世速度。每 45 日香火断绝一次：香火越薄，仙神越易染疫、净世越慢；雷部与雷池皆曾染疫，天雷间隔加倍。二至九重共十五宫全部曾染疫、且全庭目前染疫达四成时「大道动摇」，一重天云桥开启，唯一位格大罗（昊天）方可染疫——昊天染疫即胜「大罗染劫」。顶栏「仙谱」可查看真仙、金仙、大罗三层位格的染疫明细。</p>
+        </section>
+        <section>
+          <h3>地府 · 十殿幽冥</h3>
+          <p>地府以「莲花池」为计时：池中金莲每进一分，地藏王苏醒愈近，满 100% 即败「地藏苏醒」。疫气自鬼门关沿黄泉路扩散；十殿成链，前殿当前染疫达一成开启后一殿门，不足三成重封；九殿曾染疫则后门直通轮回台。阴差缉疫会定期锁定染疫最重的节点压制疫气，一殿与十殿阎王皆曾染疫时其间隔加倍。十殿中同时有三殿以上染疫达两成即「度化受阻」，莲花池变慢；轮回台染疫达两成触发「轮回失序」，已愈的判官、阴差与鬼卒每日会重新感疫。未染疫的阎王各以「十殿镇魂」压制全府感染力、却也加速莲花池；十殿阎王全部曾染疫即胜「十殿蒙疫」。顶栏「鬼簿」可查看阎王、判官、阴差、鬼卒与地藏王。</p>
+        </section>
+        <section>
           <h3>修士修行</h3>
           <p>人界有修士隐于诸域，自练气、筑基、金丹、元婴一路苦修，境界越高越不易染疫，也越难因疫陨落。顶栏「修士」可查看各境界人数与当今最高境界。当有修士首次突破至<b>化神</b>，天象异动、灵潮倒涌（约 3 秒余，可点击跳过）；若有修士臻至<b>合道</b>，便会出手镇疫，本局立即告败。瘟疫愈盛，修士修行愈受压制。</p>
         </section>
@@ -545,15 +557,15 @@
         </section>
         <section>
           <h3>机缘与灵气</h3>
-          <p>曾染疫地区数首次达到 1、5、10、15、20、25、30、35 时会触发「机缘」三选一：三张卡牌各可单独刷新一次（不消耗放弃机会），可择一入体，也可暂存待之后再择，或直接放弃（每局默认 2 次，可在山门商店以灵气提升上限）。机缘效果会随三界抉择带入天庭或地府，但按位面折减并在卡面标注。终局后按胜负、疫区覆盖、天数、难度与首通成就结算「灵气」；灵气在「山门 → 商店」兑换商品，已购商品自动收入「仓库」、可装备或卸下，开局时生效。</p>
+          <p>曾染疫地区数首次达到 1、5、10、15、20、25、30、35 时会触发「机缘」三选一：三张卡牌各可单独刷新一次（不消耗放弃机会），可择一入体，也可暂存待之后再择，或直接放弃（每局默认 2 次，可在山门商店以灵气提升上限）。机缘效果会随三界抉择带入天庭或地府，但按位面折减并在卡面标注。终局后按胜负、疫区覆盖、天数、难度与首通成就结算「灵气」；攻打天庭或侵入地府通关时灵气整体翻倍。灵气在「山门 → 商店」兑换商品，已购商品自动收入「仓库」、可装备或卸下，开局时生效。</p>
         </section>
         <section>
           <h3>操作</h3>
-          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>B</kbd> 机缘 · <kbd>C</kbd> 修士 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>Esc</kbd> 关闭弹层。</p>
+          <p>点地图选地区 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>B</kbd> 机缘 · <kbd>C</kbd> 修士 / 仙谱 / 鬼簿 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>Esc</kbd> 关闭弹层。</p>
         </section>
         <section>
           <h3>存档</h3>
-          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效，或清除本机存档、设置与灵气。同一难度与种子下，同样的操作会得到同样的结果。</p>
+          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演（三界抉择与两界战局均可恢复）。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效，或清除本机存档、设置与灵气。同一难度与种子下，同样的操作会得到同样的结果。</p>
         </section>
       </div>
     </div>

@@ -1,0 +1,347 @@
+/* 两界（天庭九重天 / 地府十殿）运行层：主推进新增，独立于美术线 styles.css */
+.realm-map-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.realm-map-canvas[hidden] { display: none !important; }
+
+/* 大道动摇 / 轮回失序 提示横幅 */
+.realm-banner {
+  position: absolute;
+  left: 50%;
+  top: 46px;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 5px 18px 6px;
+  border: 1.5px solid #8E241A;
+  border-radius: 4px;
+  background: rgba(251, 246, 232, 0.95);
+  color: #B22C1F;
+  font-family: var(--font-display);
+  font-size: 22px;
+  letter-spacing: 3px;
+  line-height: 1.25;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px rgba(46, 155, 230, 0.5), 0 3px 10px rgba(28, 25, 21, 0.2);
+}
+.realm-banner[data-tone="underworld"] {
+  border-color: #1F6FA8;
+  color: #1F5F91;
+  box-shadow: 0 0 0 2px rgba(196, 54, 40, 0.35), 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.realm-banner[hidden] { display: none !important; }
+
+/* 机制浮条：桌面右上角、移动端贴右下方（避开图例与进化按钮） */
+.realm-mech {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 5px;
+  max-width: calc(100% - 20px);
+  pointer-events: none;
+}
+.realm-mech[hidden] { display: none !important; }
+.rm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: rgba(245, 239, 224, 0.93);
+  color: var(--body);
+  font-family: var(--font-head);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(28, 25, 21, 0.12);
+}
+.rm-pill.rm-warn {
+  border-color: rgba(196, 54, 40, 0.55);
+  background: rgba(251, 236, 230, 0.95);
+  color: #8E241A;
+}
+.rm-pill.rm-daosway {
+  border-color: #8E241A;
+  background: #C43628;
+  color: #FBF6E8;
+  letter-spacing: 1px;
+}
+.rm-pill.rm-thunder.active,
+.rm-pill.rm-strike.active {
+  border-color: #1F6FA8;
+  background: rgba(226, 241, 252, 0.95);
+  color: #1F5F91;
+}
+.rm-pill.rm-incense { color: #7D6020; }
+.rm-pill.rm-meta { color: var(--muted); }
+.rm-stars, .rm-petals { display: inline-flex; align-items: center; gap: 2px; }
+.rm-star {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  border: 1px solid #1F6FA8;
+  display: inline-block;
+}
+.rm-star.on { background: #2E9BE6; }
+.rm-petal {
+  width: 6px; height: 6px;
+  border: 1px solid #1F6FA8;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(45deg);
+  display: inline-block;
+}
+.rm-petal.on { background: #2E9BE6; }
+.rm-petal.crack { background: #C43628; border-color: #8E241A; }
+.rm-zhenhun { display: inline-flex; align-items: center; gap: 2px; }
+.rm-zhenhun-seal {
+  width: 7px; height: 7px;
+  border-radius: 1.5px;
+  border: 1px solid #8E241A;
+  background: #C43628;
+  display: inline-block;
+}
+.rm-zhenhun-seal.off {
+  background: transparent;
+  border-style: dashed;
+  border-color: #8C8678;
+}
+
+/* 底部信息面板：两界总览与节点详情 */
+.realm-brief {
+  flex: 1 1 100%;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--body);
+  font-family: var(--font-head);
+}
+.realm-brief b { color: var(--infect-deep); }
+.realm-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.realm-tag {
+  font-style: normal;
+  font-family: var(--font-head);
+  font-size: 10.5px;
+  line-height: 1.5;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--panel-border);
+  color: var(--body);
+  background: var(--panel-raised);
+}
+.realm-tag.first { border-color: rgba(196, 54, 40, 0.55); color: #8E241A; }
+.realm-tag.eye { border-color: #B08D3C; color: #7D6020; }
+.realm-tag.eye.hot { border-color: rgba(196, 54, 40, 0.55); color: #8E241A; }
+.realm-tag.thunder { border-color: #1F6FA8; color: #1F5F91; }
+.realm-tag.daluo { border-color: #8E241A; color: #8E241A; }
+.realm-tag.daluo.open { background: #C43628; color: #FBF6E8; }
+.realm-tag.azure { border-color: #1F6FA8; color: #1F5F91; }
+.realm-detail-sep {
+  flex: 1 1 100%;
+  height: 0;
+  border-top: 1px dashed var(--panel-border);
+  margin: 2px 0;
+}
+.realm-detail-line {
+  flex: 1 1 100%;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--body);
+  font-family: var(--font-head);
+}
+.realm-detail-line b { color: var(--primary-ink); }
+.realm-detail-line .warn { color: var(--infect); }
+.realm-detail-line .ok { color: #1F5F91; }
+.realm-quest {
+  flex: 1 1 100%;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  font-family: var(--font-head);
+}
+.realm-quest b { color: var(--body); }
+
+/* 仙谱 / 鬼簿弹层 */
+.realm-spec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 6px;
+}
+.realm-spec-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  background: var(--panel-raised);
+}
+.realm-spec-seal {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.6px solid currentColor;
+  border-radius: 6px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1;
+  background: var(--panel);
+}
+.realm-spec-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  font-family: var(--font-head);
+  font-size: 14px;
+  color: var(--primary-ink);
+  font-weight: 600;
+}
+.realm-spec-name em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--muted);
+  padding: 0 5px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  line-height: 1.55;
+}
+.realm-spec-nums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  font-family: var(--font-data);
+  font-size: 13px;
+  color: var(--primary-ink);
+  white-space: nowrap;
+}
+.realm-spec-nums .rs-meta {
+  display: inline-flex;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.realm-spec-nums .rs-i { color: var(--infect); }
+.realm-spec-nums .rs-r { color: #1F6FA8; }
+.realm-spec-nums .rs-zero { color: var(--muted); }
+.realm-spec-note {
+  grid-column: 2 / -1;
+  font-family: var(--font-head);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.realm-spec-row.zhen .realm-spec-seal { color: #6B6558; }
+.realm-spec-row.jin .realm-spec-seal { color: #A98D42; border-color: #D9BE7A; background: #F7F0DE; }
+.realm-spec-row.jin { border-color: rgba(217, 190, 122, 0.75); }
+.realm-spec-row.daluo .realm-spec-seal { color: #C43628; }
+.realm-spec-row.daluo { border-color: rgba(196, 54, 40, 0.4); }
+.realm-spec-row.daluo.locked .realm-spec-seal {
+  color: #8C8678;
+  border-style: dashed;
+  background: transparent;
+}
+.realm-spec-row.daluo.unlocked .realm-spec-seal {
+  background: #C43628;
+  border-color: #8E241A;
+  color: #FBF6E8;
+  box-shadow: 0 0 0 2px rgba(46, 155, 230, 0.85);
+}
+.realm-spec-row.yanwang .realm-spec-seal { color: #C43628; }
+.realm-spec-row.panguan .realm-spec-seal { color: #7E6418; }
+.realm-spec-row.yinchai .realm-spec-seal { color: #2E2A23; }
+.realm-spec-row.guizu .realm-spec-seal { color: #8C8678; }
+.realm-spec-row.dizang { border-color: rgba(46, 155, 230, 0.55); background: #F1F6F8; }
+.realm-spec-row.dizang .realm-spec-seal { color: #2E9BE6; border-color: #2E9BE6; }
+.realm-kings {
+  margin-top: 2px;
+  padding: 6px 10px;
+  border: 1px dashed var(--panel-border);
+  border-radius: 8px;
+  font-family: var(--font-head);
+  font-size: 12px;
+  color: var(--body);
+}
+.realm-kings summary {
+  cursor: pointer;
+  color: var(--primary-ink);
+  font-weight: 600;
+  outline: none;
+}
+.realm-king-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 4px 8px;
+  margin-top: 6px;
+}
+.realm-king {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.realm-king i {
+  font-style: normal;
+  font-weight: 700;
+  color: transparent;
+}
+.realm-king.ever {
+  color: var(--infect-deep);
+  border-color: rgba(196, 54, 40, 0.45);
+  background: #FBF1EC;
+}
+.realm-king.ever i { color: var(--infect); }
+.realm-roster-foot {
+  margin: 9px 0 0;
+  font-family: var(--font-head);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.realm-roster-foot b { color: var(--body); }
+
+@media (max-width: 680px) {
+  .realm-mech {
+    top: auto;
+    bottom: 46px;
+    right: 8px;
+    left: 8px;
+    max-width: none;
+    justify-content: flex-end;
+    gap: 3px 4px;
+  }
+  .rm-pill { padding: 2px 6px; font-size: 10px; }
+  .realm-banner { top: 38px; font-size: 17px; padding: 4px 12px; letter-spacing: 2px; }
+  .realm-brief, .realm-detail-line, .realm-quest { font-size: 11px; }
+  .realm-spec-row { grid-template-columns: 34px minmax(0, 1fr) auto; padding: 6px 8px; column-gap: 8px; }
+  .realm-spec-seal { width: 30px; height: 30px; font-size: 17px; }
+  .realm-spec-name { font-size: 13px; }
+  .realm-king-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
