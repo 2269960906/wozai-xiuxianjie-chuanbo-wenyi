@@ -187,6 +187,7 @@
     if (state.phase !== 'choice') return;
     disarmRealmConfirm();
     if (!game.chooseRealm(realm)) return;
+    FX.sfx('realmChoice');
     setSpeed(0);
     selectedId = null;
     renderer.setSelected(null);
@@ -286,6 +287,7 @@
       selectedId = id;
       renderer.setSelected(id);
       renderInfoPanel();
+      FX.sfx('select');
     }
   });
   renderer.setState(state);
@@ -400,6 +402,7 @@
     realmView.selectedId = id || null;
     renderInfoPanel();
     renderRealm();
+    if (id) FX.sfx('select');
   }
 
   if (realmMapCanvas) {
@@ -1320,6 +1323,7 @@
     if (btn) {
       btn.addEventListener('click', function () {
         if (game.start(selectedId)) {
+          FX.sfx('omen');
           updateStats();
           renderer.render();
           renderInfoPanel();
@@ -1510,6 +1514,7 @@
     newsBadge.className = 'news-badge ' + latest.kind;
     newsDay.textContent = '第 ' + latest.day + ' 天';
     newsText.textContent = latest.text;
+    FX.sfx('news');
   }
 
   function hideEventToast() {
@@ -1532,6 +1537,7 @@
     eventToast.classList.remove('show');
     void eventToast.offsetWidth;
     eventToast.classList.add('show');
+    FX.sfx(entry.tone === 'boon' ? 'boonEvent' : 'baneEvent');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(hideEventToast, 6500);
   }
@@ -1602,6 +1608,7 @@
       extraStats;
     renderEndingQi();
     endingModal.hidden = false;
+    FX.sfx(meta.status === 'won' ? 'win' : 'lose');
   }
 
   // §5.8A2 终局灵气结算：写回 localStorage（幂等），并在结局卡展示明细
@@ -1936,6 +1943,7 @@
     omenLayer.classList.add('show');
     omenPrevSpeed = speed;
     setSpeed(0);
+    FX.sfx('omen');
     if (omenTimer) clearTimeout(omenTimer);
     omenTimer = setTimeout(finishOmen, OMEN_DURATION);
   }
@@ -2213,6 +2221,7 @@
     void boonLayer.offsetWidth;
     boonLayer.classList.add('show');
     updateBoonBadge();
+    FX.sfx('boonOffer');
   }
 
   function openBoonStashLayer(index) {
@@ -2286,7 +2295,8 @@
       var cidx = Number(chooseBtn.getAttribute('data-choose'));
       var stashRef2 = boonView.source === 'stash' ? boonView.stashIndex : undefined;
       var cres = game.chooseBoon(cidx, stashRef2);
-      if (!cres.ok) { setBoonHint(cres.message || '无法选择'); return; }
+      if (!cres.ok) { setBoonHint(cres.message || '无法选择'); FX.sfx('deny'); return; }
+      FX.sfx('buy');
       resolveBoonLayer();
     }
   });
@@ -2294,14 +2304,16 @@
   boonStashBtn.addEventListener('click', function () {
     if (boonView.source === 'stash') return;
     var res = game.stashBoon();
-    if (!res.ok) { setBoonHint(res.message || '无法暂存'); return; }
+    if (!res.ok) { setBoonHint(res.message || '无法暂存'); FX.sfx('deny'); return; }
+    FX.sfx('gate');
     resolveBoonLayer();
   });
 
   boonWaiveBtn.addEventListener('click', function () {
     var stashRef = boonView.source === 'stash' ? boonView.stashIndex : undefined;
     var res = game.waiveBoon(stashRef);
-    if (!res.ok) { setBoonHint(res.message || '无法放弃'); return; }
+    if (!res.ok) { setBoonHint(res.message || '无法放弃'); FX.sfx('deny'); return; }
+    FX.sfx('deny');
     resolveBoonLayer();
   });
 
@@ -2455,6 +2467,56 @@
   var prefs = readPrefs();
   if (prefs.reduceMotion) document.body.classList.add('reduce-motion');
   reduceMotionChk.checked = !!prefs.reduceMotion;
+
+  // ---- 音频层（src/audio.js 程序化合成，首次交互解锁，M 键或顶栏「音」开关）----
+  var FX = window.AudioFX || {
+    unlock: function () {}, setMood: function () {}, sfx: function () {},
+    setMuted: function () {}, isMuted: function () { return true; }, setActive: function () {}
+  };
+  var audioToggle = document.getElementById('audioToggle');
+  var lastAudioMood = '';
+
+  function applyAudioToggleUI() {
+    var off = !!prefs.muted;
+    audioToggle.textContent = off ? '静' : '音';
+    audioToggle.classList.toggle('off', off);
+    audioToggle.title = (off ? '恢复音乐与音效' : '静音音乐与音效') + '（M）';
+  }
+  function toggleAudio() {
+    prefs.muted = !prefs.muted;
+    writePrefs(prefs);
+    FX.setMuted(prefs.muted);
+    applyAudioToggleUI();
+    if (!prefs.muted) FX.sfx('click');
+  }
+  function computeAudioMood() {
+    if (menuLayerOpen()) return 'menu';
+    if (state.status !== 'playing') return 'epilogue';
+    if (state.phase === 'choice') return 'choice';
+    if (state.phase === 'heaven') return 'heaven';
+    if (state.phase === 'underworld') return 'underworld';
+    return 'mortal';
+  }
+  function unlockAudioOnce() {
+    document.removeEventListener('pointerdown', unlockAudioOnce, true);
+    document.removeEventListener('keydown', unlockAudioOnce, true);
+    FX.unlock();
+  }
+  document.addEventListener('pointerdown', unlockAudioOnce, true);
+  document.addEventListener('keydown', unlockAudioOnce, true);
+  audioToggle.addEventListener('click', function (e) {
+    e.stopPropagation();
+    toggleAudio();
+  });
+  // 全局按钮点击轻音（audioToggle 自带反馈，排除避免叠音）
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b || b.disabled || b === audioToggle) return;
+    FX.sfx('click');
+  });
+  FX.setMuted(!!prefs.muted);
+  applyAudioToggleUI();
+  FX.setMood(computeAudioMood());
 
   function menuLayerOpen() {
     return !gateScreen.hidden || !menuScreen.hidden || !setupScreen.hidden ||
@@ -2691,6 +2753,7 @@
     var item = META.getItem(id);
     var res = META.buy(metaRecord, id);
     if (!res.ok) {
+      FX.sfx('deny');
       var reason = res.reason === 'qi' ? ('灵气不足（需要 ' + res.price + '）') : (res.message || '无法兑换');
       shopMsgEl.textContent = reason;
       shopMsgEl.className = 'save-msg err';
@@ -2698,6 +2761,7 @@
     }
     writeMeta();
     renderShop();
+    FX.sfx('buy');
     var okText = '已兑换「' + (item ? item.name : id) + '」至 Lv.' + res.level + '，已收入仓库并自动装备，下次开局生效。';
     shopMsgEl.textContent = okText;
     shopMsgEl.className = 'save-msg ok';
@@ -2958,7 +3022,8 @@
     if (!btn) return;
     var id = btn.getAttribute('data-upgrade');
     var res = game.buyUpgrade(id);
-    if (!res.ok) return;
+    if (!res.ok) { FX.sfx('deny'); return; }
+    FX.sfx('buy');
     writeAutosave();
     updateStats();
     if (isRealmPhase()) renderRealm(); else renderer.render();
@@ -3018,6 +3083,11 @@
     var typing = tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
     if (typing) {
       if (e.key === 'Escape') target.blur();
+      return;
+    }
+    if (e.key === 'm' || e.key === 'M') {
+      e.preventDefault();
+      toggleAudio();
       return;
     }
     if (menuLayerOpen()) {
@@ -3109,9 +3179,15 @@
   window.addEventListener('pagehide', function () { writeAutosave(); });
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) writeAutosave();
+    FX.setActive(!document.hidden);
   });
 
   function frame(ts) {
+    var am = computeAudioMood();
+    if (am !== lastAudioMood) {
+      lastAudioMood = am;
+      FX.setMood(am);
+    }
     if (!lastTs) lastTs = ts;
     var dt = Math.min(0.25, (ts - lastTs) / 1000);
     lastTs = ts;
