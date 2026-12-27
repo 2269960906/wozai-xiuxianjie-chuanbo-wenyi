@@ -345,3 +345,526 @@
   .realm-spec-name { font-size: 13px; }
   .realm-king-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ===== 天象异象分级（§5.8A3）：元婴(4)→合道(10) 逐级增强，纯 CSS 无外部素材 ===== */
+/* 新增装饰默认隐藏；未设 data-realm（旧 harness / 静态基线）时保持 styles.css 原貌 */
+.omen-layer .omen-flash,
+.omen-layer .omen-vortex,
+.omen-layer .omen-halo,
+.omen-layer .omen-pillar,
+.omen-layer .omen-bolt,
+.omen-layer .omen-shock,
+.omen-layer .omen-ring.r4,
+.omen-layer .omen-ring.r5,
+.omen-layer .omen-ring.r6 { display: none; }
+
+.omen-layer[data-realm] {
+  --omen-a: 143, 198, 238;
+  --omen-b: 46, 155, 230;
+  --ring-dur: 3.1s;
+  --ring-scale: 2.6;
+  --ring-w: 2px;
+  --vortex-op: 0.2;
+  --vortex-dur: 28s;
+  --vortex2-op: 0;
+  --vortex2-dur: 30s;
+  --halo-op: 0.28;
+  --pillar-op: 0.45;
+  --pillar-dur: 2s;
+  --shock-w: 2px;
+  --shock-scale: 2.8;
+  --shock-dur: 2s;
+  --flash-op: 0;
+  --flash-dur: 1.3s;
+  --bolt-op: 0.8;
+  --bolt-dur: 1.4s;
+  --mote-dur: 3.3s;
+  --title-glow: 0 0 30px rgba(143, 198, 238, 0.55), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* 元婴：灵潮初动（青蓝，最轻） */
+.omen-layer[data-realm="4"] {
+  --omen-a: 143, 198, 238;
+  --omen-b: 46, 155, 230;
+  --ring-dur: 3.1s;
+  --ring-scale: 2.6;
+  --ring-w: 2px;
+  --vortex-op: 0.2;
+  --vortex-dur: 28s;
+  --halo-op: 0.28;
+  --mote-dur: 3.3s;
+  --title-glow: 0 0 30px rgba(143, 198, 238, 0.55), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+/* 化神：神光初现 */
+.omen-layer[data-realm="5"] {
+  background: radial-gradient(circle at 50% 44%, #25303A 0%, #1A1B22 56%, #111218 100%);
+  --omen-a: 159, 216, 245;
+  --omen-b: 64, 171, 236;
+  --ring-dur: 2.95s;
+  --ring-scale: 2.8;
+  --ring-w: 2px;
+  --vortex-op: 0.28;
+  --vortex-dur: 24s;
+  --halo-op: 0.4;
+  --pillar-op: 0.45;
+  --pillar-dur: 2s;
+  --shock-w: 2px;
+  --shock-scale: 2.8;
+  --shock-dur: 2s;
+  --flash-op: 0.22;
+  --flash-dur: 1.3s;
+  --mote-dur: 3.25s;
+  --title-glow: 0 0 34px rgba(159, 216, 245, 0.66), 0 0 64px rgba(64, 171, 236, 0.32), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+/* 炼虚：虚空生辉 */
+.omen-layer[data-realm="6"] {
+  background: radial-gradient(circle at 50% 44%, #292D4B 0%, #1B1A29 56%, #100F17 100%);
+  --omen-a: 168, 200, 255;
+  --omen-b: 126, 112, 255;
+  --ring-dur: 2.8s;
+  --ring-scale: 3;
+  --ring-w: 2.5px;
+  --vortex-op: 0.34;
+  --vortex-dur: 21s;
+  --vortex2-op: 0.14;
+  --vortex2-dur: 27s;
+  --halo-op: 0.52;
+  --pillar-op: 0.55;
+  --pillar-dur: 2.2s;
+  --shock-w: 2.5px;
+  --shock-scale: 3;
+  --shock-dur: 2.1s;
+  --flash-op: 0.32;
+  --flash-dur: 1.35s;
+  --mote-dur: 3.15s;
+  --title-glow: 0 0 38px rgba(168, 200, 255, 0.74), 0 0 74px rgba(126, 112, 255, 0.4), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+/* 合体：天地共鸣 */
+.omen-layer[data-realm="7"] {
+  background: radial-gradient(circle at 50% 44%, #352A52 0%, #201A30 55%, #110E19 100%);
+  --omen-a: 196, 180, 255;
+  --omen-b: 138, 110, 255;
+  --ring-dur: 2.7s;
+  --ring-scale: 3.2;
+  --ring-w: 3px;
+  --vortex-op: 0.4;
+  --vortex-dur: 18s;
+  --vortex2-op: 0.2;
+  --vortex2-dur: 24s;
+  --halo-op: 0.64;
+  --pillar-op: 0.65;
+  --pillar-dur: 2.4s;
+  --shock-w: 3px;
+  --shock-scale: 3.2;
+  --shock-dur: 2.2s;
+  --flash-op: 0.44;
+  --flash-dur: 1.4s;
+  --bolt-op: 0.8;
+  --bolt-dur: 1.4s;
+  --mote-dur: 3.05s;
+  --title-glow: 0 0 40px rgba(196, 180, 255, 0.82), 0 0 86px rgba(138, 110, 255, 0.48), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+/* 大乘：大乘金辉 */
+.omen-layer[data-realm="8"] {
+  background: radial-gradient(circle at 50% 44%, #4A3B33 0%, #2C2230 50%, #151018 100%);
+  --omen-a: 255, 220, 150;
+  --omen-b: 255, 176, 96;
+  --ring-dur: 2.6s;
+  --ring-scale: 3.4;
+  --ring-w: 3px;
+  --vortex-op: 0.46;
+  --vortex-dur: 16s;
+  --vortex2-op: 0.26;
+  --vortex2-dur: 22s;
+  --halo-op: 0.76;
+  --pillar-op: 0.75;
+  --pillar-dur: 2.7s;
+  --shock-w: 3.5px;
+  --shock-scale: 3.4;
+  --shock-dur: 2.3s;
+  --flash-op: 0.56;
+  --flash-dur: 1.45s;
+  --bolt-op: 0.85;
+  --bolt-dur: 1.4s;
+  --mote-dur: 2.95s;
+  --title-glow: 0 0 42px rgba(255, 220, 150, 0.88), 0 0 92px rgba(255, 176, 96, 0.48), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+/* 渡劫：天劫雷罚 */
+.omen-layer[data-realm="9"] {
+  background: radial-gradient(circle at 50% 42%, #3B3260 0%, #221C3B 54%, #0E0B17 100%);
+  --omen-a: 202, 208, 255;
+  --omen-b: 118, 140, 255;
+  --ring-dur: 2.5s;
+  --ring-scale: 3.6;
+  --ring-w: 3.5px;
+  --vortex-op: 0.52;
+  --vortex-dur: 14s;
+  --vortex2-op: 0.32;
+  --vortex2-dur: 20s;
+  --halo-op: 0.86;
+  --pillar-op: 0.85;
+  --pillar-dur: 3s;
+  --shock-w: 4px;
+  --shock-scale: 3.6;
+  --shock-dur: 2.4s;
+  --flash-op: 0.74;
+  --flash-dur: 1.5s;
+  --bolt-op: 0.98;
+  --bolt-dur: 1.4s;
+  --mote-dur: 2.85s;
+  --title-glow: 0 0 44px rgba(220, 228, 255, 0.92), 0 0 96px rgba(118, 140, 255, 0.66), 0 0 130px rgba(88, 110, 255, 0.4), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+/* 合道：大道归一（金白，最强） */
+.omen-layer[data-realm="10"] {
+  background: radial-gradient(circle at 50% 44%, #5B4526 0%, #30243A 46%, #110E15 100%);
+  --omen-a: 255, 231, 168;
+  --omen-b: 255, 196, 108;
+  --ring-dur: 2.4s;
+  --ring-scale: 3.8;
+  --ring-w: 4px;
+  --vortex-op: 0.58;
+  --vortex-dur: 12s;
+  --vortex2-op: 0.38;
+  --vortex2-dur: 18s;
+  --halo-op: 0.96;
+  --pillar-op: 0.95;
+  --pillar-dur: 3.4s;
+  --shock-w: 4.5px;
+  --shock-scale: 3.9;
+  --shock-dur: 2.5s;
+  --flash-op: 0.9;
+  --flash-dur: 1.55s;
+  --bolt-op: 1;
+  --bolt-dur: 1.4s;
+  --mote-dur: 2.7s;
+  --title-glow: 0 0 46px rgba(255, 231, 168, 0.96), 0 0 104px rgba(255, 196, 108, 0.72), 0 0 150px rgba(196, 130, 255, 0.42), 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* 灵潮法阵（旋转光束） */
+.omen-vortex {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 130vmax;
+  height: 130vmax;
+  margin: -65vmax 0 0 -65vmax;
+  border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, rgba(var(--omen-a), 0.26) 0deg 2.2deg, transparent 2.2deg 16deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 0%, rgba(0, 0, 0, 0.35) 16%, #000 38%, rgba(0, 0, 0, 0.5) 62%, transparent 76%);
+  mask-image: radial-gradient(circle, transparent 0%, rgba(0, 0, 0, 0.35) 16%, #000 38%, rgba(0, 0, 0, 0.5) 62%, transparent 76%);
+  opacity: var(--vortex-op);
+  pointer-events: none;
+}
+.omen-vortex.v2 {
+  background: repeating-conic-gradient(from 40deg, rgba(var(--omen-b), 0.22) 0deg 1.2deg, transparent 1.2deg 22deg);
+  opacity: var(--vortex2-op);
+}
+.omen-layer[data-realm] .omen-vortex:not(.v2) { display: block; }
+.omen-layer[data-realm="6"] .omen-vortex.v2,
+.omen-layer[data-realm="7"] .omen-vortex.v2,
+.omen-layer[data-realm="8"] .omen-vortex.v2,
+.omen-layer[data-realm="9"] .omen-vortex.v2,
+.omen-layer[data-realm="10"] .omen-vortex.v2 { display: block; }
+.omen-layer.show[data-realm] .omen-vortex { animation: omen-spin var(--vortex-dur) linear infinite; }
+.omen-layer.show[data-realm] .omen-vortex.v2 { animation-duration: var(--vortex2-dur); animation-direction: reverse; }
+
+/* 灵光法环（标题后方的光轮与虚线环） */
+.omen-halo {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 58vmin;
+  height: 58vmin;
+  margin: -29vmin 0 0 -29vmin;
+  border-radius: 50%;
+  border: 1px solid rgba(var(--omen-a), 0.55);
+  background: radial-gradient(circle, rgba(var(--omen-b), 0.18) 0%, rgba(var(--omen-b), 0.06) 44%, transparent 70%);
+  box-shadow: 0 0 70px rgba(var(--omen-b), 0.38), inset 0 0 70px rgba(var(--omen-b), 0.28);
+  opacity: 0;
+  pointer-events: none;
+}
+.omen-halo::before {
+  content: "";
+  position: absolute;
+  inset: -10%;
+  border-radius: 50%;
+  border: 1px dashed rgba(var(--omen-a), 0.5);
+  animation: omen-spin 26s linear infinite;
+}
+.omen-layer[data-realm] .omen-halo { display: block; }
+.omen-layer.show[data-realm] .omen-halo { animation: omen-halo 3.4s ease-out both; }
+
+/* 冲霄光柱 */
+.omen-pillar {
+  position: absolute;
+  top: -8%;
+  bottom: -8%;
+  left: 50%;
+  width: 7vmin;
+  margin-left: -3.5vmin;
+  background: linear-gradient(to bottom, transparent 0%, rgba(var(--omen-a), 0.08) 16%, rgba(255, 255, 255, 0.78) 46%, rgba(var(--omen-a), 0.9) 55%, rgba(var(--omen-a), 0.1) 86%, transparent 100%);
+  filter: blur(4px);
+  opacity: 0;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+.omen-pillar.p1 { left: 50%; }
+.omen-pillar.p2 { left: 33%; --pillar-own: 0.75; }
+.omen-pillar.p3 { left: 67%; --pillar-own: 0.75; }
+.omen-pillar.p4 { left: 50%; width: 24vmin; margin-left: -12vmin; filter: blur(11px); --pillar-own: 0.8; }
+.omen-layer[data-realm="5"] .omen-pillar.p1,
+.omen-layer[data-realm="6"] .omen-pillar.p1,
+.omen-layer[data-realm="7"] .omen-pillar.p1,
+.omen-layer[data-realm="8"] .omen-pillar.p1,
+.omen-layer[data-realm="9"] .omen-pillar.p1,
+.omen-layer[data-realm="10"] .omen-pillar.p1,
+.omen-layer[data-realm="6"] .omen-pillar.p2,
+.omen-layer[data-realm="7"] .omen-pillar.p2,
+.omen-layer[data-realm="8"] .omen-pillar.p2,
+.omen-layer[data-realm="9"] .omen-pillar.p2,
+.omen-layer[data-realm="10"] .omen-pillar.p2,
+.omen-layer[data-realm="6"] .omen-pillar.p3,
+.omen-layer[data-realm="7"] .omen-pillar.p3,
+.omen-layer[data-realm="8"] .omen-pillar.p3,
+.omen-layer[data-realm="9"] .omen-pillar.p3,
+.omen-layer[data-realm="10"] .omen-pillar.p3,
+.omen-layer[data-realm="8"] .omen-pillar.p4,
+.omen-layer[data-realm="9"] .omen-pillar.p4,
+.omen-layer[data-realm="10"] .omen-pillar.p4 { display: block; }
+.omen-layer.show[data-realm] .omen-pillar { animation: omen-pillar var(--pillar-dur) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.omen-layer.show[data-realm] .omen-pillar.p2 { animation-delay: 0.12s; }
+.omen-layer.show[data-realm] .omen-pillar.p3 { animation-delay: 0.22s; }
+
+/* 天劫雷柱 */
+.omen-bolt {
+  position: absolute;
+  top: -5%;
+  width: 5.5vmin;
+  height: 56vmin;
+  background: linear-gradient(to bottom, #FFFFFF 0%, rgba(var(--omen-a), 1) 24%, rgba(var(--omen-a), 0.85) 60%, rgba(var(--omen-b), 0.45) 100%);
+  clip-path: polygon(54% 0%, 72% 0%, 58% 28%, 78% 28%, 52% 62%, 70% 62%, 34% 100%, 46% 66%, 26% 66%, 48% 32%, 30% 32%);
+  filter: drop-shadow(0 0 6px rgba(var(--omen-a), 0.95)) drop-shadow(0 0 22px rgba(var(--omen-b), 0.8));
+  opacity: 0;
+  transform-origin: 50% 0;
+  pointer-events: none;
+}
+.omen-bolt.b1 { left: 15%; height: 48vmin; --bolt-rot: -12deg; animation-delay: 0.32s; }
+.omen-bolt.b2 { left: 79%; height: 52vmin; --bolt-rot: 11deg; animation-delay: 0.58s; }
+.omen-bolt.b3 { left: 38%; height: 60vmin; --bolt-rot: 5deg; animation-delay: 0.92s; }
+.omen-bolt.b4 { left: 62%; height: 58vmin; --bolt-rot: -6deg; animation-delay: 1.28s; }
+.omen-bolt.b5 { left: 50%; height: 66vmin; --bolt-rot: 0deg; animation-delay: 1.62s; }
+.omen-layer[data-realm="7"] .omen-bolt.b1,
+.omen-layer[data-realm="8"] .omen-bolt.b1,
+.omen-layer[data-realm="9"] .omen-bolt.b1,
+.omen-layer[data-realm="10"] .omen-bolt.b1,
+.omen-layer[data-realm="8"] .omen-bolt.b2,
+.omen-layer[data-realm="9"] .omen-bolt.b2,
+.omen-layer[data-realm="10"] .omen-bolt.b2,
+.omen-layer[data-realm="9"] .omen-bolt.b3,
+.omen-layer[data-realm="10"] .omen-bolt.b3,
+.omen-layer[data-realm="9"] .omen-bolt.b4,
+.omen-layer[data-realm="10"] .omen-bolt.b4,
+.omen-layer[data-realm="10"] .omen-bolt.b5 { display: block; }
+.omen-layer.show[data-realm] .omen-bolt { animation: omen-bolt var(--bolt-dur) linear both; }
+
+/* 灵波冲击环（追加在基础三环之外的厚波） */
+.omen-shock {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 58vmin;
+  height: 58vmin;
+  margin: -29vmin 0 0 -29vmin;
+  border-radius: 50%;
+  border: var(--shock-w, 2px) solid rgba(var(--omen-a), 0.8);
+  box-shadow: 0 0 44px rgba(var(--omen-b), 0.55), inset 0 0 52px rgba(var(--omen-b), 0.32);
+  opacity: 0;
+  pointer-events: none;
+}
+.omen-layer[data-realm="5"] .omen-shock.s1,
+.omen-layer[data-realm="6"] .omen-shock.s1,
+.omen-layer[data-realm="7"] .omen-shock.s1,
+.omen-layer[data-realm="8"] .omen-shock.s1,
+.omen-layer[data-realm="9"] .omen-shock.s1,
+.omen-layer[data-realm="10"] .omen-shock.s1,
+.omen-layer[data-realm="6"] .omen-shock.s2,
+.omen-layer[data-realm="7"] .omen-shock.s2,
+.omen-layer[data-realm="8"] .omen-shock.s2,
+.omen-layer[data-realm="9"] .omen-shock.s2,
+.omen-layer[data-realm="10"] .omen-shock.s2,
+.omen-layer[data-realm="7"] .omen-shock.s3,
+.omen-layer[data-realm="8"] .omen-shock.s3,
+.omen-layer[data-realm="9"] .omen-shock.s3,
+.omen-layer[data-realm="10"] .omen-shock.s3 { display: block; }
+.omen-layer.show[data-realm] .omen-shock { animation: omen-shock var(--shock-dur) cubic-bezier(0.16, 0.72, 0.24, 1) both; }
+.omen-layer.show[data-realm] .omen-shock.s2 { animation-delay: 0.42s; }
+.omen-layer.show[data-realm] .omen-shock.s3 { animation-delay: 0.82s; }
+
+/* 天光爆闪 */
+.omen-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 44%, rgba(255, 255, 255, 0.95) 0%, rgba(var(--omen-a), 0.62) 24%, rgba(var(--omen-b), 0.28) 50%, transparent 76%);
+  opacity: 0;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.omen-layer[data-realm="5"] .omen-flash,
+.omen-layer[data-realm="6"] .omen-flash,
+.omen-layer[data-realm="7"] .omen-flash,
+.omen-layer[data-realm="8"] .omen-flash,
+.omen-layer[data-realm="9"] .omen-flash,
+.omen-layer[data-realm="10"] .omen-flash { display: block; }
+.omen-layer.show[data-realm] .omen-flash { animation: omen-flash var(--flash-dur) ease-out both; }
+
+/* 基础三环扩至六环 + 逐档配色 */
+.omen-layer[data-realm] .omen-ring {
+  border-width: var(--ring-w);
+  border-color: rgba(var(--omen-a), 0.62);
+  box-shadow: 0 0 52px rgba(var(--omen-b), 0.34), inset 0 0 42px rgba(var(--omen-b), 0.22);
+}
+.omen-layer[data-realm="5"] .omen-ring.r4,
+.omen-layer[data-realm="6"] .omen-ring.r4,
+.omen-layer[data-realm="7"] .omen-ring.r4,
+.omen-layer[data-realm="8"] .omen-ring.r4,
+.omen-layer[data-realm="9"] .omen-ring.r4,
+.omen-layer[data-realm="10"] .omen-ring.r4,
+.omen-layer[data-realm="6"] .omen-ring.r5,
+.omen-layer[data-realm="7"] .omen-ring.r5,
+.omen-layer[data-realm="8"] .omen-ring.r5,
+.omen-layer[data-realm="9"] .omen-ring.r5,
+.omen-layer[data-realm="10"] .omen-ring.r5,
+.omen-layer[data-realm="7"] .omen-ring.r6,
+.omen-layer[data-realm="8"] .omen-ring.r6,
+.omen-layer[data-realm="9"] .omen-ring.r6,
+.omen-layer[data-realm="10"] .omen-ring.r6 { display: block; }
+.omen-layer.show[data-realm] .omen-ring {
+  animation-name: omen-ring-lg;
+  animation-duration: var(--ring-dur);
+}
+.omen-layer.show[data-realm] .omen-ring.r4 { animation-delay: 1.2s; }
+.omen-layer.show[data-realm] .omen-ring.r5 { animation-delay: 1.5s; }
+.omen-layer.show[data-realm] .omen-ring.r6 { animation-delay: 1.8s; }
+
+/* 灵光尘粒配色与速度 */
+.omen-layer[data-realm] .omen-mote {
+  background: radial-gradient(circle, #F5EFE0 0%, rgba(var(--omen-a), 0.65) 55%, rgba(var(--omen-a), 0) 72%);
+}
+.omen-layer.show[data-realm] .omen-mote { animation-duration: var(--mote-dur); }
+
+/* 文案辉光 */
+.omen-layer[data-realm] .omen-kicker {
+  color: rgba(var(--omen-a), 0.96);
+  text-shadow: 0 0 18px rgba(var(--omen-b), 0.5);
+}
+.omen-layer[data-realm] .omen-title { text-shadow: var(--title-glow); }
+.omen-layer[data-realm] .omen-region { color: rgba(243, 232, 205, 0.95); }
+
+/* 震屏（合体起，逐档加强） */
+.omen-layer.show[data-realm="7"] .omen-content,
+.omen-layer.show[data-realm="7"] .omen-sky { animation: omen-shake-sm 0.45s ease-in-out 0.5s both; }
+.omen-layer.show[data-realm="8"] .omen-content,
+.omen-layer.show[data-realm="8"] .omen-sky { animation: omen-shake-md 0.5s ease-in-out 0.45s both; }
+.omen-layer.show[data-realm="9"] .omen-content,
+.omen-layer.show[data-realm="9"] .omen-sky { animation: omen-shake-lg 0.55s ease-in-out 0.4s both, omen-shake-md 0.45s ease-in-out 1.4s both; }
+.omen-layer.show[data-realm="10"] .omen-content,
+.omen-layer.show[data-realm="10"] .omen-sky { animation: omen-shake-lg 0.6s ease-in-out 0.35s both, omen-shake-lg 0.55s ease-in-out 1.25s both, omen-shake-md 0.5s ease-in-out 2.2s both; }
+
+@keyframes omen-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes omen-ring-lg {
+  0% { opacity: 0.9; transform: scale(0.26); }
+  100% { opacity: 0; transform: scale(var(--ring-scale, 2.6)); }
+}
+@keyframes omen-halo {
+  0% { opacity: 0; transform: scale(0.72); }
+  20% { opacity: var(--halo-op); transform: scale(1); }
+  72% { opacity: var(--halo-op); transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.22); }
+}
+@keyframes omen-pillar {
+  0% { opacity: 0; transform: scaleY(0.12) scaleX(0.6); }
+  18% { opacity: calc(var(--pillar-op) * var(--pillar-own, 1)); transform: scaleY(1) scaleX(1); }
+  62% { opacity: calc(var(--pillar-op) * var(--pillar-own, 1)); transform: scaleY(1) scaleX(1); }
+  100% { opacity: 0; transform: scaleY(1.04) scaleX(1.3); }
+}
+@keyframes omen-shock {
+  0% { opacity: 0; transform: scale(0.16); }
+  10% { opacity: 0.95; }
+  100% { opacity: 0; transform: scale(var(--shock-scale, 3)); }
+}
+@keyframes omen-flash {
+  0% { opacity: 0; }
+  5% { opacity: var(--flash-op); }
+  13% { opacity: calc(var(--flash-op) * 0.18); }
+  21% { opacity: calc(var(--flash-op) * 0.82); }
+  34% { opacity: calc(var(--flash-op) * 0.1); }
+  42% { opacity: calc(var(--flash-op) * 0.4); }
+  70% { opacity: 0; }
+  100% { opacity: 0; }
+}
+@keyframes omen-bolt {
+  0% { opacity: 0; transform: rotate(var(--bolt-rot, 0deg)) scaleY(0.55); }
+  4% { opacity: var(--bolt-op); transform: rotate(var(--bolt-rot, 0deg)) scaleY(1); }
+  9% { opacity: 0.15; }
+  13% { opacity: calc(var(--bolt-op) * 0.95); }
+  22% { opacity: 0.1; }
+  26% { opacity: calc(var(--bolt-op) * 0.85); }
+  36% { opacity: 0.08; }
+  40% { opacity: calc(var(--bolt-op) * 0.6); }
+  55% { opacity: 0; }
+  100% { opacity: 0; transform: rotate(var(--bolt-rot, 0deg)) scaleY(1.04); }
+}
+@keyframes omen-shake-sm {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-1.5px, 1px); }
+  40% { transform: translate(1.5px, -1px); }
+  60% { transform: translate(-1px, 0.8px); }
+  80% { transform: translate(1px, 0); }
+}
+@keyframes omen-shake-md {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  15% { transform: translate(-3px, 1.5px) scale(1.004); }
+  30% { transform: translate(3px, -1.5px) scale(1.006); }
+  45% { transform: translate(-2.5px, 1px) scale(1.004); }
+  60% { transform: translate(2.5px, -1px) scale(1.002); }
+  80% { transform: translate(-1.5px, 0.5px) scale(1); }
+}
+@keyframes omen-shake-lg {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  12% { transform: translate(-5px, 2.5px) scale(1.008); }
+  26% { transform: translate(5px, -2.5px) scale(1.012); }
+  40% { transform: translate(-4px, 2px) scale(1.01); }
+  54% { transform: translate(4px, -2px) scale(1.008); }
+  68% { transform: translate(-3px, 1.5px) scale(1.004); }
+  82% { transform: translate(2px, -1px) scale(1.002); }
+}
+
+/* 静态版 / 减少动效：全部降级为静态横幅 */
+.omen-layer.static[data-realm] { background: #26221B; }
+.omen-layer.static[data-realm] .omen-flash,
+.omen-layer.static[data-realm] .omen-vortex,
+.omen-layer.static[data-realm] .omen-halo,
+.omen-layer.static[data-realm] .omen-pillar,
+.omen-layer.static[data-realm] .omen-bolt,
+.omen-layer.static[data-realm] .omen-shock,
+.omen-layer.static[data-realm] .omen-ring.r4,
+.omen-layer.static[data-realm] .omen-ring.r5,
+.omen-layer.static[data-realm] .omen-ring.r6 { display: none !important; }
+.omen-layer.static[data-realm] .omen-sky,
+.omen-layer.static[data-realm] .omen-content { animation: none !important; transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .omen-layer[data-realm] .omen-flash,
+  .omen-layer[data-realm] .omen-vortex,
+  .omen-layer[data-realm] .omen-halo,
+  .omen-layer[data-realm] .omen-pillar,
+  .omen-layer[data-realm] .omen-bolt,
+  .omen-layer[data-realm] .omen-shock,
+  .omen-layer[data-realm] .omen-ring.r4,
+  .omen-layer[data-realm] .omen-ring.r5,
+  .omen-layer[data-realm] .omen-ring.r6 { display: none !important; }
+  .omen-layer[data-realm] .omen-sky,
+  .omen-layer[data-realm] .omen-content { animation: none !important; transform: none !important; }
+}

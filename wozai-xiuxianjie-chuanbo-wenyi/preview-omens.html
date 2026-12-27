@@ -7,6 +7,7 @@
   <title>天象异象演示 · 我在修仙界传播瘟疫</title>
   <link rel="icon" type="image/jpeg" href="assets/pathogen-emblem.jpg">
   <link rel="stylesheet" href="src/styles.css">
+  <link rel="stylesheet" href="src/realm-ui.css">
   <style>
     #previewMenu { z-index: 120; }
     #omenLayer { z-index: 200; }
@@ -67,13 +68,21 @@
         <button type="button" class="menu-btn primary" id="playAllBtn">依次播放全部七大境界</button>
       </div>
       <label class="preview-opts"><input type="checkbox" id="staticToggle">静态版（减少动效）</label>
-      <p class="preview-note">点击境界即可播放，约 3.6 秒后自动返回；播放中点击任意处跳过（连续播放时跳至下一境界）。<br>键盘 <kbd>1</kbd>–<kbd>7</kbd> 对应元婴至合道，<kbd>Esc</kbd> 关闭。此页仅作预览，不改动游戏存档。</p>
+      <p class="preview-note">点击境界即可播放（含对应强度的音效），境界越高特效越强、时长越长（约 3.6–5.6 秒自动返回）；播放中点击任意处跳过（连续播放时跳至下一境界）。<br>键盘 <kbd>1</kbd>–<kbd>7</kbd> 对应元婴至合道，<kbd>Esc</kbd> 关闭。此页仅作预览，不改动游戏存档。</p>
     </div>
   </section>
 
   <section class="omen-layer" id="omenLayer" hidden aria-live="assertive">
     <div class="omen-sky" aria-hidden="true">
+      <i class="omen-flash"></i>
+      <i class="omen-vortex"></i><i class="omen-vortex v2"></i>
+      <i class="omen-halo"></i>
+      <i class="omen-pillar p4"></i>
+      <i class="omen-pillar p1"></i><i class="omen-pillar p2"></i><i class="omen-pillar p3"></i>
+      <i class="omen-bolt b1"></i><i class="omen-bolt b2"></i><i class="omen-bolt b3"></i><i class="omen-bolt b4"></i><i class="omen-bolt b5"></i>
       <i class="omen-ring r1"></i><i class="omen-ring r2"></i><i class="omen-ring r3"></i>
+      <i class="omen-ring r4"></i><i class="omen-ring r5"></i><i class="omen-ring r6"></i>
+      <i class="omen-shock s1"></i><i class="omen-shock s2"></i><i class="omen-shock s3"></i>
       <i class="omen-mote m1"></i><i class="omen-mote m2"></i><i class="omen-mote m3"></i><i class="omen-mote m4"></i>
       <i class="omen-mote m5"></i><i class="omen-mote m6"></i><i class="omen-mote m7"></i><i class="omen-mote m8"></i>
     </div>
@@ -92,10 +101,12 @@
   <script src="src/boons.js"></script>
   <script src="src/meta.js"></script>
   <script src="src/engine.js"></script>
+  <script src="src/audio.js"></script>
   <script>
   (function () {
     'use strict';
     var OMEN_DURATION = 3600;
+    var OMEN_DURATIONS = { 4: 3600, 5: 3900, 6: 4200, 7: 4500, 8: 4800, 9: 5200, 10: 5600 };
     var REGION_BY_REALM = { 4: 'liuli', 5: 'beishuang', 6: 'yunjing', 7: 'tiean', 8: 'xiangmu', 9: 'huoshan', 10: 'qinglan' };
 
     var menu = document.getElementById('previewMenu');
@@ -117,6 +128,7 @@
       if (timer) { clearTimeout(timer); timer = null; }
       layer.hidden = true;
       layer.classList.remove('show', 'static');
+      layer.removeAttribute('data-realm');
       menu.hidden = false;
       queue = [];
       seqMode = false;
@@ -130,10 +142,12 @@
     }
 
     function show(entry) {
-      var title = window.Engine.omenTitleFor(entry.realm);
+      var realm = entry.realm;
+      var title = window.Engine.omenTitleFor(realm);
       titleEl.textContent = title || '';
       var reg = window.WorldData.byId[entry.region];
       regionEl.textContent = reg ? '（' + reg.name + '）' : '';
+      layer.setAttribute('data-realm', String(realm));
       layer.classList.toggle('static', staticForced());
       layer.hidden = false;
       menu.hidden = true;
@@ -141,7 +155,14 @@
       void layer.offsetWidth;
       layer.classList.add('show');
       if (timer) clearTimeout(timer);
-      timer = setTimeout(finish, OMEN_DURATION);
+      timer = setTimeout(finish, OMEN_DURATIONS[realm] || OMEN_DURATION);
+      var afx = window.AudioFX;
+      if (afx) {
+        try {
+          afx.unlock();
+          afx.sfx('omen', realm);
+        } catch (e) { /* 音频不可用时只播特效 */ }
+      }
       entry.shown = true;
     }
 
