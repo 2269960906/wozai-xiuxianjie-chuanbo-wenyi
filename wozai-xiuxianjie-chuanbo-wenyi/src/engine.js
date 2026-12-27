@@ -28,9 +28,9 @@
   var AWARENESS_APPROACH = 0.035;       // 每日向目标警觉靠拢的比例
   var CURE_START_AWARENESS = 35;        // 警觉达到该值启动联合解药研究
   var CURE_BASE_RATE = 4.8;            // 解药基础日进度（百分点/天）
-  var SAVE_VERSION = 6;                 // 存档格式版本（v2 含修士、v3 含机缘、v4 含商品扩展、v5 含天庭九重天与地府十殿、v6 含逐境界异象记录）
+  var SAVE_VERSION = 7;                 // 存档格式版本（v2 含修士、v3 含机缘、v4 含商品扩展、v5 含天庭九重天与地府十殿、v6 含逐境界异象记录、v7 含网状技能树完整前置）
   var LEGACY_SAVE_VERSION = 1;          // 可兼容载入的最旧存档版本
-  var LEGACY_SAVE_VERSIONS = [1, 2, 3, 4, 5]; // 所有可兼容载入的旧版存档版本
+  var LEGACY_SAVE_VERSIONS = [1, 2, 3, 4, 5, 6]; // 所有可兼容载入的旧版存档版本
 
   // §5.8A2 商品扩展：modifier 类商品可写入的修饰键白名单（与 meta.js 的 MODIFIER_KEYS 一致）
   var META_MODIFIER_KEYS = [
@@ -56,7 +56,7 @@
 
   // M4：难度、随机事件、新闻与结局
   var MAX_DAYS = 1000;                  // 超出时限（天）
-  var WIN_DEATH_RATIO = 0.25;           // 胜利所需的全球死亡人口比例
+  var WIN_DEATH_RATIO = 0.25;           // 旧版「全球肃清」死亡比例阈值（v7 起全境染疫即入三界抉择，仅旧档兼容保留）
   var EVENT_START_DAY = 8;              // 最早可能出现随机事件的天数
   var EVENT_CHANCE = 0.045;             // 冷却结束后每日触发概率
   var EVENT_COOLDOWN = 10;              // 两次事件的最小间隔天数
@@ -730,6 +730,7 @@
     var isV4Plus = save.v >= 4;   // v4 起含商品扩展快照
     var isV5Plus = save.v >= 5;   // v5 起含天庭/地府状态
     var isV6Plus = save.v >= 6;   // v6 起含逐境界异象记录
+    var isV7Plus = save.v >= 7;   // v7 起技能树补全前置，旧档载入时自动补齐前置
     var hasBoons = save.v >= 3; // v3 起含机缘与灵气结算
     if (!s || typeof s !== 'object' || Array.isArray(s)) saveFail('状态格式无效');
     var phaseRaw = s.phase === undefined ? 'mortal' : s.phase;
@@ -1033,6 +1034,26 @@
       var ulv = rawUpgrades[uid];
       if (!isInteger(ulv) || ulv < 0 || ulv > u.costs.length) saveFail('升级等级无效：' + uid);
       if (ulv > 0) upgrades[uid] = ulv;
+    }
+    // v7 起每个节点都有完整前置；v1–v6 旧档按已购节点递归补齐缺失前置等级（不改变已有等级与 DNA）
+    if (!isV7Plus) {
+      var legacyChanged = true;
+      var legacyGuard = 0;
+      while (legacyChanged && legacyGuard++ < 64) {
+        legacyChanged = false;
+        for (var legId in upgrades) {
+          if (!Object.prototype.hasOwnProperty.call(upgrades, legId)) continue;
+          var legDef = UpgradeData.byId[legId];
+          if (!legDef || !legDef.requires) continue;
+          for (var legReqId in legDef.requires) {
+            if (!Object.prototype.hasOwnProperty.call(legDef.requires, legReqId)) continue;
+            if ((upgrades[legReqId] || 0) < legDef.requires[legReqId]) {
+              upgrades[legReqId] = legDef.requires[legReqId];
+              legacyChanged = true;
+            }
+          }
+        }
+      }
     }
     for (var ownedId in upgrades) {
       var owned = UpgradeData.byId[ownedId];
@@ -2673,15 +2694,13 @@
       if (state.cureProgress >= 75) announceOnce('cure75', '联合解药已见全功，只待最后验方。');
       if (everCount === state.regions.length) announceOnce('allInfected', '疫病已遍及天下诸域，无一地幸免。');
 
-      // ---- M4 / §5.8A3 / §5.8B：结局与三界推进判定（合道 / 解药 / 全球肃清 / 彻底统治 / 传播断绝 / 超时） ----
+      // ---- M4 / §5.8A3 / §5.8B：结局与三界推进判定（合道 / 解药 / 全境染疫→三界抉择 / 传播断绝 / 超时） ----
       var allInfected = everCount === state.regions.length;
       if (cultResult.hedao) {
         finish('lost', 'hedao');
       } else if (state.cureProgress >= 100) {
         state.cureProgress = 100;
         finish('lost', 'cure');
-      } else if (allInfected && endD / WORLD_POP >= WIN_DEATH_RATIO) {
-        finish('won', 'purge');
       } else if (allInfected) {
         enterChoice();
       } else if (state.totalInfectedEver > 0 && endI < EXTINCT_THRESHOLD) {

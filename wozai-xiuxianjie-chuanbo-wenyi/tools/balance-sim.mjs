@@ -9,13 +9,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const Engine = require(path.join(here, '../src/engine.js'));
 const Data = require(path.join(here, '../src/data.js'));
 
-// bot 购买顺序：先经济/传播/低症状潜伏，再解药反制，最后致死收尾
+// bot 购买顺序：尊重网状前置（先根节点与基础能力，再经济/潜伏/解药反制，最后致死收尾）
 export const BUILD_ORDER = [
-  'shiyuan', 'yijing', 'wuxiang', 'fulu', 'huoxin',
-  'zhangqi', 'yidao', 'wuyuan', 'guchong', 'shizhang', 'yiling',
-  'hansui', 'lihuo', 'hanba', 'yinyang', 'xuanbing', 'taichu',
-  'xuanluo', 'shigu', 'xuesha', 'mengyan', 'yuanpo', 'wensha',
-  'xiere', 'yifen', 'danlu', 'fenhun', 'lieyi'
+  'yijing', 'shiyuan', 'xiere', 'wuxiang', 'xuanbing', 'fulu', 'huoxin',
+  'zhangqi', 'yidao', 'wuyuan', 'guchong', 'shizhang', 'hansui', 'lihuo', 'hanba', 'yiling', 'yinyang', 'taichu',
+  'xuanluo', 'shigu', 'xuesha', 'yifen', 'mengyan', 'yuanpo', 'wensha', 'danlu', 'fenhun', 'lieyi'
 ];
 
 const REALM_PHASES = ['heaven', 'underworld'];

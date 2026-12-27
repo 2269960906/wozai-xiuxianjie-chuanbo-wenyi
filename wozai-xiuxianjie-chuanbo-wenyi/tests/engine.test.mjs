@@ -139,7 +139,25 @@ test('M2：进化树数据完整——28 项、三系、前置与互斥引用合
     assert.ok(Array.isArray(u.costs) && u.costs.length >= 1, `${u.id} 缺少等级费用`);
     assert.ok(u.effects && Object.keys(u.effects).length > 0, `${u.id} 缺少效果`);
   }
+  const rootsByBranch = {};
   for (const u of Upgrades.UPGRADES) {
+    if (!u.requires) {
+      rootsByBranch[u.branch] = (rootsByBranch[u.branch] || []).concat(u.id);
+    } else {
+      assert.ok(Object.keys(u.requires).length >= 1, `${u.id} requires 不能为空对象`);
+    }
+  }
+  assert.deepEqual(rootsByBranch, { spread: ['zhangqi'], symptom: ['xiere'], ability: ['yijing'] }, '三系各恰有一个根节点');
+  for (const u of Upgrades.UPGRADES) {
+    let cur = u;
+    let steps = 0;
+    while (cur.requires) {
+      cur = Upgrades.byId[Object.keys(cur.requires)[0]];
+      assert.ok(cur, `${u.id} 前置缺失`);
+      assert.equal(cur.branch, u.branch, `${u.id} 前置不可跨系`);
+      assert.ok(steps++ < 40, `${u.id} 前置成环`);
+    }
+    assert.ok(!u.requires || !u.requires[u.id], `${u.id} 不可依赖自身`);
     if (u.requires) {
       for (const reqId of Object.keys(u.requires)) {
         assert.ok(Upgrades.byId[reqId], `${u.id} 前置 ${reqId} 不存在`);
@@ -185,7 +203,11 @@ test('M2：前置条件与满级限制', () => {
   const locked = game.canBuyUpgrade('shigu'); // 需要 玄络瘀毒 Lv.1
   assert.equal(locked.ok, false);
   assert.equal(locked.reason, 'requires');
+  const lockedXuan = game.canBuyUpgrade('xuanluo'); // 玄络瘀毒 需要 邪热蒸腾 Lv.1
+  assert.equal(lockedXuan.ok, false);
+  assert.equal(lockedXuan.reason, 'requires');
 
+  assert.equal(game.buyUpgrade('xiere').ok, true);
   assert.equal(game.buyUpgrade('xuanluo').ok, true);
   assert.equal(game.buyUpgrade('shigu').ok, true);
   assert.equal(game.getUpgradeLevel('shigu'), 1);
@@ -198,6 +220,8 @@ test('M2：前置条件与满级限制', () => {
 test('M2：互斥取舍不能同时拥有', () => {
   const game = Engine.createGame({ seed: 1 });
   game.state.dna = 10000;
+  assert.equal(game.buyUpgrade('xiere').ok, true);
+  assert.equal(game.buyUpgrade('xiere').ok, true); // 无相潜毒 需要 邪热蒸腾 Lv.2
   assert.equal(game.buyUpgrade('wuxiang').ok, true);
   const blocked = game.buyUpgrade('lieyi');
   assert.equal(blocked.ok, false);
@@ -206,6 +230,8 @@ test('M2：互斥取舍不能同时拥有', () => {
 
   const g2 = Engine.createGame({ seed: 1 });
   g2.state.dna = 10000;
+  assert.equal(g2.buyUpgrade('xiere').ok, true);
+  assert.equal(g2.buyUpgrade('xiere').ok, true);
   assert.equal(g2.buyUpgrade('lieyi').ok, true);
   assert.equal(g2.buyUpgrade('wuxiang').reason, 'excluded');
 });
@@ -215,21 +241,28 @@ test('M2：升级修正真实进入传播率、航线流量与 DNA 收入', () =
   game.state.dna = 10000;
   const cold = game.getRegion('beishuang');
   const betaBefore = game.ratesAt(cold).beta;
+  assert.equal(game.buyUpgrade('zhangqi').ok, true);
+  assert.equal(game.buyUpgrade('wuyuan').ok, true);
   assert.equal(game.buyUpgrade('hansui').ok, true); // 寒髓养瘟：寒冷传播 +30%
   assert.ok(game.ratesAt(cold).beta > betaBefore, '寒冷传播未生效');
   assert.ok(Math.abs(game.state.modifiers.climate.cold - 0.3) < 1e-9);
 
-  assert.equal(game.buyUpgrade('zhangqi').ok, true);
   assert.ok(Math.abs(game.state.modifiers.airSpreadMult - 0.3) < 1e-9);
 
+  assert.equal(game.buyUpgrade('yijing').ok, true);
   assert.equal(game.buyUpgrade('shiyuan').ok, true);
-  assert.ok(Math.abs(game.state.modifiers.dnaMult - 0.25) < 1e-9);
+  assert.ok(Math.abs(game.state.modifiers.dnaMult - 0.35) < 1e-9); // 移经换脉 0.1 + 噬元秘术 0.25
 
   // 同一模拟在买升级后 DNA 收入更高
   function dnaAfter20Days(withUpgrade) {
     const g = Engine.createGame({ seed: 7 });
     g.start('qinglan');
-    if (withUpgrade) { g.state.dna = 1000; g.buyUpgrade('shiyuan'); g.buyUpgrade('shiyuan'); }
+    if (withUpgrade) {
+      g.state.dna = 1000;
+      g.buyUpgrade('yijing');
+      g.buyUpgrade('shiyuan');
+      g.buyUpgrade('shiyuan');
+    }
     const startDna = g.state.dna;
     for (let i = 0; i < 20; i++) g.tick();
     return g.state.dna - startDna;
@@ -289,7 +322,16 @@ test('M3：警觉随疫情上升，严重性更高时警觉更高', () => {
     g.start('qinglan');
     if (upgrades) {
       g.state.dna = 100000;
-      for (const id of upgrades) g.buyUpgrade(id);
+      const Upgrades = require('../src/upgrades.js');
+      for (const id of upgrades) {
+        const reqs = Upgrades.byId[id].requires || {};
+        for (const reqId of Object.keys(reqs)) {
+          while ((g.state.upgrades[reqId] || 0) < reqs[reqId]) {
+            assert.equal(g.buyUpgrade(reqId).ok, true, `前置 ${reqId} 购买失败`);
+          }
+        }
+        assert.equal(g.buyUpgrade(id).ok, true, `${id} 购买失败`);
+      }
     }
     for (let i = 0; i < days; i++) g.tick();
     return g.state.awareness;
@@ -334,6 +376,8 @@ test('M3：反制升级 cureSlow 延缓解药研究', () => {
     g.start('qinglan');
     g.state.dna = 10000;
     if (withFulu) {
+      assert.equal(g.buyUpgrade('yijing').ok, true);
+      assert.equal(g.buyUpgrade('xuanbing').ok, true);
       assert.equal(g.buyUpgrade('fulu').ok, true); // 符箓避世：解药研究延缓 8%
       assert.equal(g.buyUpgrade('fulu').ok, true);
       assert.ok(g.state.modifiers.cureSlow > 0);
@@ -590,6 +634,56 @@ test('§5.8B：旧版「全球肃清」存档仍可兼容载入', () => {
   assert.equal(loaded.state.phase, 'mortal');
 });
 
+test('§5.8B：全地区历染且死亡占比达旧阈值，仍进入三界抉择而非直接肃清', () => {
+  const game = Engine.createGame({ seed: 20261224, difficulty: 'normal' });
+  game.start('qinglan');
+  const state = game.state;
+  let worldPop = 0;
+  for (const r of state.regions) {
+    worldPop += r.pop;
+    r.infectedEver = true;
+    r.D = r.pop * 0.3;
+    r.R = r.pop * 0.29;
+    r.I = r.pop * 0.01;
+    r.S = r.pop * 0.4;
+  }
+  state.totalInfectedEver = worldPop;
+  state.awareness = 0;
+  state.cureProgress = 0;
+  state.cureStarted = false;
+  game.tick();
+  const dead = state.regions.reduce((s, r) => s + r.D, 0);
+  assert.ok(dead / worldPop >= Engine.constants.WIN_DEATH_RATIO, '死亡占比应达到旧肃清阈值');
+  assert.equal(state.status, 'playing');
+  assert.equal(state.ending, null);
+  assert.equal(state.phase, 'choice');
+});
+
+test('§5.8B：旧档 v1–v6 载入自动补齐网状前置（不扣 DNA），再导出为 v7；v7 仍严格拒绝缺前置', () => {
+  const g = Engine.createGame({ seed: 77, difficulty: 'normal' });
+  g.start('qinglan');
+  const base = JSON.parse(JSON.stringify(g.exportSave()));
+
+  const v6 = JSON.parse(JSON.stringify(base));
+  v6.v = 6;
+  v6.state.upgrades = { shigu: 1 };
+  v6.state.dna = 123;
+  const loaded = Engine.loadGame(v6);
+  assert.equal(loaded.state.upgrades.shigu, 1);
+  assert.equal(loaded.state.upgrades.xuanluo, 1, '应补齐 蚀骨销魂 的前置 玄络瘀毒');
+  assert.equal(loaded.state.upgrades.xiere, 1, '应递归补齐 邪热蒸腾');
+  assert.equal(loaded.state.upgrades.wuyuan || 0, 0, '不应凭空添加无关升级');
+  assert.equal(loaded.state.dna, 123, '迁移不应扣除 DNA');
+  const out = JSON.parse(JSON.stringify(loaded.exportSave()));
+  assert.equal(out.v, 7);
+  assert.deepEqual(out.state.upgrades, { xiere: 1, xuanluo: 1, shigu: 1 });
+
+  const strict = JSON.parse(JSON.stringify(base));
+  strict.v = 7;
+  strict.state.upgrades = { shigu: 1 };
+  assert.throws(() => Engine.loadGame(strict), /存档/, 'v7 缺前置应拒绝');
+});
+
 test('M4：结局·超出时限——千日未决判负', () => {
   const game = Engine.createGame({ seed: 7, difficulty: 'easy' });
   game.start('qinglan');
@@ -671,9 +765,12 @@ test('M5：存档往返——导出后再载入，后续模拟逐位一致且引
   game.start('qinglan');
   game.setPathogenName('玄冥疫君');
   game.state.dna = 500;
+  assert.equal(game.buyUpgrade('xiere').ok, true);
+  assert.equal(game.buyUpgrade('xiere').ok, true);
   assert.equal(game.buyUpgrade('wuxiang').ok, true);
-  assert.equal(game.buyUpgrade('fulu').ok, true);
   assert.equal(game.buyUpgrade('yijing').ok, true);
+  assert.equal(game.buyUpgrade('xuanbing').ok, true);
+  assert.equal(game.buyUpgrade('fulu').ok, true);
   for (let i = 0; i < 90; i++) game.tick();
   const stateRef = game.state;
 
@@ -689,7 +786,7 @@ test('M5：存档往返——导出后再载入，后续模拟逐位一致且引
   assert.equal(loaded.state.difficulty, 'normal');
   assert.equal(loaded.state.startRegion, 'qinglan');
   assert.equal(loaded.state.dna, game.state.dna);
-  assert.deepEqual(loaded.state.upgrades, { wuxiang: 1, fulu: 1, yijing: 1 });
+  assert.deepEqual(loaded.state.upgrades, { xiere: 2, wuxiang: 1, yijing: 1, xuanbing: 1, fulu: 1 });
   assert.ok(loaded.state.modifiers.cureSlow > 0, '升级修正应在读档后重建');
   assert.ok(loaded.getRegion('qinglan'), '读档后 regionById 应重建');
   assert.equal(loaded.getRegion('qinglan').I, game.getRegion('qinglan').I);
@@ -755,6 +852,7 @@ test('M5：存档往返——进行中与各结局状态均可恢复', () => {
   const playing = Engine.createGame({ seed: 5, difficulty: 'normal' });
   playing.start('liuli');
   playing.state.dna = 300;
+  playing.buyUpgrade('yijing');
   playing.buyUpgrade('shiyuan');
   for (let i = 0; i < 80; i++) playing.tick();
   assert.equal(playing.state.status, 'playing');
@@ -835,6 +933,7 @@ test('M5：损坏或非法的存档被拒绝，且不破坏当前对局', () => 
   base.start('qinglan');
   for (let i = 0; i < 30; i++) base.tick();
   base.state.dna = 100;
+  base.buyUpgrade('zhangqi');
   base.buyUpgrade('yidao');
   for (let i = 0; i < 10; i++) base.tick();
   const good = JSON.parse(JSON.stringify(base.exportSave()));
@@ -1964,8 +2063,8 @@ test('§5.8A3：凡人入道（无 → 练气）——确定性、结构约束�
   assert.ok(sim.entrants >= 250 && sim.entrants <= 900, '普通难度整局凡人入道应在 300–800 量级：' + sim.entrants);
 });
 
-test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机缘扩容、结算加成与存档 v6', () => {
-  assert.equal(Engine.SAVE_VERSION, 6);
+test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机缘扩容、结算加成与存档 v7', () => {
+  assert.equal(Engine.SAVE_VERSION, 7);
   assert.equal(MetaData.SHOP_ITEMS.length, 12);
   assert.deepEqual(MetaData.MODIFIER_KEYS, Engine.META_MODIFIER_KEYS);
   const ids = MetaData.SHOP_ITEMS.map(i => i.id);
@@ -2694,12 +2793,12 @@ test('§5.8B B2：阴差缉疫、轮回失序、阎王染疫与十殿蒙疫', ()
   assert.equal(rt.state.day, wEnd, '终局后不推进');
 });
 
-test('§5.8B：两界存档 v6 往返、v4 旧档初始化与坏档拒绝', () => {
+test('§5.8B：两界存档 v7 往返、v4 旧档初始化与坏档拒绝', () => {
   // 天庭往返
   const h = realmGame('heaven');
   for (let i = 0; i < 30; i++) h.tick();
   const hSave = JSON.parse(JSON.stringify(h.exportSave()));
-  assert.equal(hSave.v, 6);
+  assert.equal(hSave.v, 7);
   const hLoaded = Engine.loadGame(hSave);
   assert.equal(hLoaded.toJSON(), h.toJSON(), '天庭存档往返逐位一致');
   h.tick(); hLoaded.tick();
