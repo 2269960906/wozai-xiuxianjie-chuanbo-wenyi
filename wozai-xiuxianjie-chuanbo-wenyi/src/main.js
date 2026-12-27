@@ -126,34 +126,29 @@
   var boonsBody = document.getElementById('boonsBody');
   var endingQi = document.getElementById('endingQi');
 
+  // ---- 两界（天庭 / 地府）界面挂点 ----
+  var realmMapCanvas = document.getElementById('realmMap');
+  var realmMech = document.getElementById('realmMech');
+  var realmBanner = document.getElementById('realmBanner');
+  var lblInf = document.getElementById('lblInf');
+  var lblDead = document.getElementById('lblDead');
+  var lblCure = document.getElementById('lblCure');
+  var lblAlert = document.getElementById('lblAlert');
+  var lblCureTrack = document.getElementById('lblCureTrack');
+
   // ---- §5.8B 三界抉择 ----
   var realmLayer = document.getElementById('realmLayer');
   var realmHead = document.getElementById('realmHead');
   var realmChoices = document.getElementById('realmChoices');
-  var realmChosen = document.getElementById('realmChosen');
-  var realmChosenTag = document.getElementById('realmChosenTag');
-  var realmChosenTitle = document.getElementById('realmChosenTitle');
-  var realmChosenText = document.getElementById('realmChosenText');
-  var realmChosenNote = document.getElementById('realmChosenNote');
   var realmRestartBtn = document.getElementById('realmRestartBtn');
   var realmMenuBtn = document.getElementById('realmMenuBtn');
   var realmFoot = document.getElementById('realmFoot');
-  var REALM_META = {
-    heaven: {
-      tag: '上界 · 云海台阁',
-      title: '疫旗已指天庭',
-      text: '金阶在望，云海将开。仙人免疫强横，雷罚可清染区；窃取仙籍，方有可乘之机。',
-      note: '天庭战局将于后续开放 · 人界战果已封存'
-    },
-    underworld: {
-      tag: '下界 · 黄泉冥途',
-      title: '疫旗已沉地府',
-      text: '黄泉奔涌，十八域环链隐约可见。鬼口流动极速，判官簿化作勾魂册；与勾魂册竞逐生死。',
-      note: '地府战局将于后续开放 · 人界战果已封存'
-    }
-  };
   var REALM_FOCUS = { heaven: 'heaven', underworld: 'underworld', mortal_end: 'mortal' };
   var realmConfirmTimer = null;
+
+  function isRealmPhase() {
+    return state.phase === 'heaven' || state.phase === 'underworld';
+  }
 
   function disarmRealmConfirm() {
     if (realmConfirmTimer) { clearTimeout(realmConfirmTimer); realmConfirmTimer = null; }
@@ -171,8 +166,8 @@
   }
 
   function syncRealmLayer() {
-    var phase = state.phase;
-    if (state.status !== 'playing' || phase === 'mortal') {
+    var show = state.status === 'playing' && state.phase === 'choice';
+    if (!show) {
       realmLayer.hidden = true;
       delete realmLayer.dataset.focus;
       delete realmLayer.dataset.chosen;
@@ -180,27 +175,12 @@
       return;
     }
     realmLayer.hidden = false;
-    if (phase === 'choice') {
-      delete realmLayer.dataset.chosen;
-      realmLayer.dataset.focus = 'none';
-      disarmRealmConfirm();
-      realmHead.hidden = false;
-      realmChoices.hidden = false;
-      realmChosen.hidden = true;
-      realmFoot.hidden = false;
-    } else {
-      delete realmLayer.dataset.focus;
-      realmLayer.dataset.chosen = phase;
-      var meta = REALM_META[phase];
-      realmHead.hidden = true;
-      realmChoices.hidden = true;
-      realmFoot.hidden = true;
-      realmChosen.hidden = false;
-      realmChosenTag.textContent = meta.tag;
-      realmChosenTitle.textContent = meta.title;
-      realmChosenText.textContent = meta.text;
-      realmChosenNote.textContent = meta.note;
-    }
+    delete realmLayer.dataset.chosen;
+    realmLayer.dataset.focus = 'none';
+    disarmRealmConfirm();
+    realmHead.hidden = false;
+    realmChoices.hidden = false;
+    realmFoot.hidden = false;
   }
 
   function pickRealm(realm) {
@@ -208,13 +188,29 @@
     disarmRealmConfirm();
     if (!game.chooseRealm(realm)) return;
     setSpeed(0);
+    selectedId = null;
+    renderer.setSelected(null);
+    realmView.selectedId = null;
+    realmView.hoverId = null;
+    realmView.lastDraw = 0;
+    if (realmMapCanvas) realmMapCanvas.style.cursor = 'default';
+    realmLayer.hidden = true;
+    delete realmLayer.dataset.focus;
+    delete realmLayer.dataset.chosen;
     writeAutosave();
+    updateStats();
+    updateTracker();
     updateNews();
     renderInfoPanel();
     syncRealmLayer();
     if (state.status !== 'playing') {
       clearAutosave();
       showEnding();
+      return;
+    }
+    if (isRealmPhase()) {
+      renderRealm();
+      setSpeed(1);
     }
   }
 
@@ -294,6 +290,726 @@
   });
   renderer.setState(state);
 
+  // ---- 两界（天庭九重天 / 地府十殿）渲染与机制 UI ----
+  var REALM_MAP_W = 1000;
+  var REALM_MAP_H = 1000 * 1024 / 1792;
+  var realmCoarse = false;
+  try { realmCoarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches); } catch (e) { realmCoarse = false; }
+  var realmView = {
+    ctx: null,
+    cssW: 0,
+    cssH: 0,
+    scale: 1,
+    offX: 0,
+    offY: 0,
+    selectedId: null,
+    hoverId: null,
+    bg: {},
+    lastDraw: 0,
+    legendIsRealm: false,
+    mortalLegendHtml: legend ? legend.innerHTML : ''
+  };
+
+  function realmNodeList(info) {
+    if (!info) return [];
+    return info.realm === 'heaven' ? info.palaces : info.nodes;
+  }
+
+  function findRealmEntry(info, id) {
+    if (!info || !id) return null;
+    var list = realmNodeList(info);
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function countTrue(arr) {
+    var n = 0;
+    for (var i = 0; i < arr.length; i++) if (arr[i]) n++;
+    return n;
+  }
+
+  function ensureRealmBg(realm) {
+    if (realmView.bg[realm]) return;
+    var img = new Image();
+    img.onload = function () { renderRealm(); };
+    img.src = realm === 'heaven' ? 'assets/heaven-map.jpg' : 'assets/underworld-map.jpg';
+    realmView.bg[realm] = img;
+  }
+
+  function realmToScreen(x, y) {
+    return { x: realmView.offX + x * realmView.scale, y: realmView.offY + y * realmView.scale };
+  }
+
+  function realmResize() {
+    if (!realmMapCanvas || !isRealmPhase()) return;
+    var host = realmMapCanvas.parentElement || realmMapCanvas;
+    var rect = host.getBoundingClientRect();
+    var boxW = host.clientWidth || Math.floor(rect.width);
+    var boxH = host.clientHeight || Math.floor(rect.height);
+    if (boxW < 2 || boxH < 2) return;
+    var w = Math.max(160, Math.floor(boxW));
+    var h = Math.max(140, Math.floor(boxH));
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    realmView.cssW = w;
+    realmView.cssH = h;
+    realmMapCanvas.width = Math.floor(w * dpr);
+    realmMapCanvas.height = Math.floor(h * dpr);
+    realmMapCanvas.style.width = w + 'px';
+    realmMapCanvas.style.height = h + 'px';
+    var ctx = realmMapCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    realmView.ctx = ctx;
+    var pad = 10;
+    realmView.scale = Math.min((w - pad * 2) / REALM_MAP_W, (h - pad * 2) / REALM_MAP_H);
+    realmView.offX = (w - REALM_MAP_W * realmView.scale) / 2;
+    realmView.offY = (h - REALM_MAP_H * realmView.scale) / 2;
+    renderRealm();
+  }
+
+  function realmNodeRadius(node) {
+    var base = 7.4 + Math.sqrt(Math.max(0, node.pop || 0) / 9000) * 2.4;
+    if (node.kind === 'hall') base += 0.8;
+    if (node.daluo) base += 1.2;
+    return Math.max(realmCoarse ? 9 : 8, base * Math.max(realmView.scale, 0.62) + 0.4);
+  }
+
+  function realmHitTest(clientX, clientY, isTouch) {
+    if (!isRealmPhase()) return null;
+    var rect = realmMapCanvas.getBoundingClientRect();
+    var px = clientX - rect.left;
+    var py = clientY - rect.top;
+    var list = realmNodeList(game.getRealmInfo());
+    var touch = !!(isTouch || realmCoarse);
+    var extra = touch ? 14 : 6;
+    var best = null;
+    var bestDist = Infinity;
+    for (var i = 0; i < list.length; i++) {
+      var s = realmToScreen(list[i].x, list[i].y);
+      var dx = px - s.x;
+      var dy = py - s.y;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      var hitR = realmNodeRadius(list[i]) + extra;
+      if (touch && hitR < 22) hitR = 22;
+      if (d <= hitR && d < bestDist) { best = list[i].id; bestDist = d; }
+    }
+    return best;
+  }
+
+  function selectRealmNode(id) {
+    realmView.selectedId = id || null;
+    renderInfoPanel();
+    renderRealm();
+  }
+
+  if (realmMapCanvas) {
+    realmMapCanvas.addEventListener('pointermove', function (e) {
+      if (!isRealmPhase()) return;
+      var hit = realmHitTest(e.clientX, e.clientY, e.pointerType === 'touch');
+      if (hit !== realmView.hoverId) {
+        realmView.hoverId = hit;
+        realmMapCanvas.style.cursor = hit ? 'pointer' : 'default';
+        renderRealm();
+      }
+    });
+    realmMapCanvas.addEventListener('pointerleave', function () {
+      if (realmView.hoverId) {
+        realmView.hoverId = null;
+        realmMapCanvas.style.cursor = 'default';
+        renderRealm();
+      }
+    });
+    realmMapCanvas.addEventListener('click', function (e) {
+      if (!isRealmPhase()) return;
+      selectRealmNode(realmHitTest(e.clientX, e.clientY, e.pointerType === 'touch'));
+    });
+  }
+  window.addEventListener('resize', function () { if (isRealmPhase()) realmResize(); });
+  if (window.ResizeObserver && realmMapCanvas && realmMapCanvas.parentElement) {
+    var realmRO = new ResizeObserver(function () { if (isRealmPhase()) realmResize(); });
+    realmRO.observe(realmMapCanvas.parentElement);
+  }
+
+  function realmGlyphFont(px) {
+    return '700 ' + px.toFixed(1) + 'px "LXGW WenKai", "Ma Shan Zheng", "FangSong", "STSong", serif';
+  }
+
+  function realmLabelFont(px) {
+    return '500 ' + px.toFixed(1) + 'px "LXGW WenKai", "Noto Sans SC", "Microsoft YaHei", sans-serif';
+  }
+
+  function drawSealMark(ctx, x, y, ch, bg, fg, size) {
+    var s = size || 13;
+    ctx.save();
+    ctx.fillStyle = bg;
+    ctx.fillRect(x - s / 2, y - s / 2, s, s);
+    ctx.strokeStyle = 'rgba(251,246,232,0.9)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - s / 2 + 1, y - s / 2 + 1, s - 2, s - 2);
+    ctx.fillStyle = fg;
+    ctx.font = '700 ' + (s - 5) + 'px "LXGW WenKai", "FangSong", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(ch, x, y + 0.5);
+    ctx.restore();
+  }
+
+  function drawRealmRoutes(ctx, info) {
+    var realm = info.realm;
+    var routes = realm === 'heaven' ? DATA.HEAVEN_ROUTES : DATA.UNDERWORLD_ROUTES;
+    var byId = realm === 'heaven' ? DATA.HEAVEN_BY_ID : DATA.UNDERWORLD_BY_ID;
+    var sel = realmView.selectedId;
+    var hover = realmView.hoverId;
+    for (var i = 0; i < routes.length; i++) {
+      var rt = routes[i];
+      var a = byId[rt.a];
+      var b = byId[rt.b];
+      if (!a || !b) continue;
+      var sa = realmToScreen(a.x, a.y);
+      var sb = realmToScreen(b.x, b.y);
+      var mx = (sa.x + sb.x) / 2;
+      var my = (sa.y + sb.y) / 2;
+      var hot = sel && (rt.a === sel || rt.b === sel);
+      var warm = hover && (rt.a === hover || rt.b === hover);
+      ctx.save();
+      ctx.lineCap = 'round';
+      if (realm === 'heaven') {
+        if (rt.type === 'cloud') {
+          ctx.strokeStyle = hot || warm ? 'rgba(46,155,230,0.95)' : 'rgba(46,155,230,0.5)';
+          ctx.lineWidth = hot || warm ? 1.9 : 1.2;
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+        } else if (info.gates[rt.gate - 1]) {
+          ctx.strokeStyle = hot || warm ? 'rgba(46,155,230,1)' : 'rgba(46,155,230,0.85)';
+          ctx.lineWidth = hot || warm ? 2.6 : 1.8;
+          ctx.shadowColor = 'rgba(46,155,230,0.65)';
+          ctx.shadowBlur = 6;
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          drawSealMark(ctx, mx, my, '启', '#C43628', '#FBF6E8', 12);
+        } else {
+          ctx.strokeStyle = 'rgba(90,83,71,0.45)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 5]);
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      } else if (rt.type === 'path') {
+        ctx.strokeStyle = hot || warm ? 'rgba(232,220,196,0.75)' : 'rgba(214,200,172,0.36)';
+        ctx.lineWidth = hot || warm ? 1.8 : 1.1;
+        ctx.beginPath();
+        ctx.moveTo(sa.x, sa.y);
+        ctx.lineTo(sb.x, sb.y);
+        ctx.stroke();
+      } else if (rt.type === 'door') {
+        if (info.doors[rt.door - 1]) {
+          ctx.strokeStyle = hot || warm ? 'rgba(214,82,64,0.98)' : 'rgba(196,54,40,0.9)';
+          ctx.lineWidth = hot || warm ? 2.5 : 1.9;
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+          drawSealMark(ctx, mx, my, '渡', '#C43628', '#FBF6E8', 12);
+        } else {
+          ctx.strokeStyle = 'rgba(120,108,90,0.5)';
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([3, 4]);
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.strokeStyle = 'rgba(120,108,90,0.72)';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(mx - 3.5, my - 3.5);
+          ctx.lineTo(mx + 3.5, my + 3.5);
+          ctx.moveTo(mx + 3.5, my - 3.5);
+          ctx.lineTo(mx - 3.5, my + 3.5);
+          ctx.stroke();
+        }
+      } else if (rt.type === 'backdoor') {
+        if (info.backdoor) {
+          ctx.strokeStyle = hot || warm ? 'rgba(214,82,64,0.95)' : 'rgba(196,54,40,0.82)';
+          ctx.lineWidth = hot || warm ? 2.2 : 1.6;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          drawSealMark(ctx, mx, my, '后', '#8E241A', '#FBF6E8', 12);
+        } else {
+          ctx.strokeStyle = 'rgba(120,108,90,0.32)';
+          ctx.lineWidth = 1.1;
+          ctx.setLineDash([4, 5]);
+          ctx.beginPath();
+          ctx.moveTo(sa.x, sa.y);
+          ctx.lineTo(sb.x, sb.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawRealmNodes(ctx, info, ts) {
+    var realm = info.realm;
+    var list = realmNodeList(info);
+    var sel = realmView.selectedId;
+    var hover = realmView.hoverId;
+    var time = ts || 0;
+    var layerThunder = realm === 'heaven' && info.thunder.daysLeft > 0 ? info.thunder.layer : 0;
+    var strikeTarget = realm === 'underworld' && info.strike.daysLeft > 0 ? info.strike.node : null;
+    for (var i = 0; i < list.length; i++) {
+      var node = list[i];
+      var s = realmToScreen(node.x, node.y);
+      var rad = realmNodeRadius(node);
+      var infected = node.I > 0.5 || node.ratio > 0.001;
+      var ever = !!node.ever;
+      var lockedDaluo = realm === 'heaven' && !!node.daluo && !info.daosway;
+      var isSel = node.id === sel;
+      var isHover = node.id === hover;
+      if (isSel || isHover) {
+        ctx.save();
+        ctx.strokeStyle = isSel ? 'rgba(196,54,40,0.85)' : 'rgba(196,54,40,0.45)';
+        ctx.lineWidth = isSel ? 2 : 1.4;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, rad + (isSel ? 5.5 : 4), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.save();
+      var grad = ctx.createRadialGradient(s.x - rad * 0.35, s.y - rad * 0.4, rad * 0.2, s.x, s.y, rad * 1.08);
+      if (lockedDaluo) {
+        grad.addColorStop(0, '#FDFBF4');
+        grad.addColorStop(1, '#EFE9D9');
+      } else if (infected) {
+        grad.addColorStop(0, '#FDF3EC');
+        grad.addColorStop(1, '#EFD5C9');
+      } else if (realm === 'underworld' && node.azure) {
+        grad.addColorStop(0, '#F4FAFE');
+        grad.addColorStop(1, '#D5EAF7');
+      } else {
+        grad.addColorStop(0, '#FDFAF2');
+        grad.addColorStop(1, '#ECE3CD');
+      }
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      var strokeColor = '#5B5548';
+      var strokeW = 1.7;
+      if (lockedDaluo) { strokeColor = '#B08D3C'; strokeW = 1.8; }
+      else if (realm === 'underworld' && node.azure) { strokeColor = '#2E9BE6'; strokeW = 2.1; }
+      else if (realm === 'heaven' && node.daluo) { strokeColor = '#C43628'; strokeW = 2.3; }
+      else if (infected) { strokeColor = '#C43628'; strokeW = 2.1; }
+      else if (ever) { strokeColor = '#9A4A3A'; strokeW = 1.9; }
+      else if (realm === 'underworld' && node.kind === 'hall') { strokeColor = '#8A6E2C'; strokeW = 1.8; }
+      if (lockedDaluo) ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = strokeW;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = lockedDaluo ? '#8C8678' : (infected ? '#8E241A' : (realm === 'underworld' && node.azure ? '#1F5F91' : '#2E2A23'));
+      ctx.font = realmGlyphFont(Math.max(9.5, rad * 1.02));
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(node.glyph || String(node.name || '').charAt(0), s.x, s.y + 0.5);
+      ctx.restore();
+
+      if (realm === 'heaven') {
+        if (node.eye) {
+          var eyeHot = node.ratio >= 0.20;
+          ctx.save();
+          ctx.strokeStyle = eyeHot ? '#C43628' : 'rgba(176,141,60,0.92)';
+          ctx.lineWidth = eyeHot ? 2 : 1.4;
+          ctx.setLineDash([2.5, 2.5]);
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad + 3.6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (node.thunder) {
+          ctx.save();
+          ctx.fillStyle = '#2E9BE6';
+          ctx.beginPath();
+          ctx.arc(s.x + rad * 0.82, s.y - rad * 0.82, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (node.daluo && info.daosway) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(46,155,230,0.95)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad + 4.2, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (layerThunder && node.layer === layerThunder) {
+          ctx.save();
+          ctx.strokeStyle = '#2E9BE6';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad + 6.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          for (var k = 0; k < 4; k++) {
+            var ang = Math.PI / 4 + k * Math.PI / 2;
+            ctx.beginPath();
+            ctx.moveTo(s.x + Math.cos(ang) * (rad + 6.5), s.y + Math.sin(ang) * (rad + 6.5));
+            ctx.lineTo(s.x + Math.cos(ang) * (rad + 10.5), s.y + Math.sin(ang) * (rad + 10.5));
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      } else {
+        if (ever) {
+          ctx.save();
+          ctx.fillStyle = '#C43628';
+          ctx.beginPath();
+          ctx.arc(s.x + rad * 0.76, s.y - rad * 0.76, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (node.azure) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(46,155,230,0.9)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad + 4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (node.dizang) {
+          ctx.save();
+          ctx.fillStyle = '#2E9BE6';
+          ctx.beginPath();
+          ctx.arc(s.x + rad * 0.76, s.y - rad * 0.76, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        if (strikeTarget === node.id) {
+          var angBase = time / 520;
+          ctx.save();
+          ctx.strokeStyle = 'rgba(46,155,230,0.9)';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([3, 3]);
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad + 6.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#2E9BE6';
+          for (var q = 0; q < 2; q++) {
+            var qa = angBase + q * Math.PI;
+            ctx.beginPath();
+            ctx.arc(s.x + Math.cos(qa) * (rad + 6.5), s.y + Math.sin(qa) * (rad + 6.5), 2.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+        if (info.reorder && node.id === 'lunhui') {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(46,155,230,0.9)';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([5, 4]);
+          ctx.lineDashOffset = -(time / 90) % 9;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, rad + 6.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  function drawRealmLabels(ctx, info) {
+    var realm = info.realm;
+    var list = realmNodeList(info).slice();
+    var sel = realmView.selectedId;
+    var hover = realmView.hoverId;
+    var fontPx = Math.max(realmCoarse ? 10 : 9.5, Math.min(13, 10 + realmView.scale * 2.6));
+    var placed = [];
+    list.sort(function (a, b) {
+      var pa = (a.id === sel ? 1e9 : 0) + (a.id === hover ? 5e8 : 0) + (a.pop || 0);
+      var pb = (b.id === sel ? 1e9 : 0) + (b.id === hover ? 5e8 : 0) + (b.pop || 0);
+      return pb - pa;
+    });
+    ctx.save();
+    ctx.font = realmLabelFont(fontPx);
+    ctx.textBaseline = 'middle';
+    for (var i = 0; i < list.length; i++) {
+      var node = list[i];
+      var s = realmToScreen(node.x, node.y);
+      var rad = realmNodeRadius(node);
+      var text = realm === 'heaven' ? node.name : (node.short || node.name);
+      var tw = ctx.measureText(text).width;
+      var padX = 4;
+      var boxW = tw + padX * 2;
+      var boxH = fontPx + 4;
+      var bx, by;
+      if (node.labelPos === 'left') {
+        bx = s.x - rad - 5 - boxW;
+        by = s.y - boxH / 2;
+      } else {
+        bx = s.x - boxW / 2;
+        by = s.y + rad + 3.5;
+      }
+      if (bx < 2) bx = 2;
+      if (bx + boxW > realmView.cssW - 2) bx = realmView.cssW - 2 - boxW;
+      if (by < 2) by = 2;
+      var priority = node.id === sel || node.id === hover;
+      var overlap = false;
+      for (var p = 0; p < placed.length; p++) {
+        var r = placed[p];
+        if (bx < r.x + r.w && bx + boxW > r.x && by < r.y + r.h && by + boxH > r.y) { overlap = true; break; }
+      }
+      if (overlap && !priority) continue;
+      placed.push({ x: bx, y: by, w: boxW, h: boxH });
+      var infected = node.I > 0.5 || node.ratio > 0.001;
+      ctx.fillStyle = priority ? 'rgba(251,246,232,0.97)' : 'rgba(245,239,224,0.88)';
+      ctx.fillRect(bx, by, boxW, boxH);
+      if (priority) {
+        ctx.strokeStyle = 'rgba(196,54,40,0.75)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 0.5, by + 0.5, boxW - 1, boxH - 1);
+      }
+      ctx.fillStyle = infected ? '#8E241A' : '#1C1915';
+      ctx.textAlign = 'left';
+      ctx.fillText(text, bx + padX, by + boxH / 2 + 0.5);
+    }
+    ctx.restore();
+  }
+
+  function drawRealmCallouts(ctx, info) {
+    var realm = info.realm;
+    var list = realmNodeList(info);
+    var fontPx = 10.5;
+    ctx.save();
+    ctx.font = realmLabelFont(fontPx);
+    ctx.textBaseline = 'middle';
+    function callout(node, text, color, bg) {
+      if (!node) return;
+      var s = realmToScreen(node.x, node.y);
+      var rad = realmNodeRadius(node);
+      var tw = ctx.measureText(text).width;
+      var w = tw + 10;
+      var h = fontPx + 6;
+      var x = s.x - w / 2;
+      var y = s.y - rad - 6 - h;
+      if (y < 4) y = s.y + rad + 18;
+      if (x < 2) x = 2;
+      if (x + w > realmView.cssW - 2) x = realmView.cssW - 2 - w;
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center';
+      ctx.fillText(text, x + w / 2, y + h / 2 + 0.5);
+    }
+    if (realm === 'heaven' && info.thunder.daysLeft > 0) {
+      var target = null;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].layer === info.thunder.layer && (!target || list[i].y < target.y)) target = list[i];
+      }
+      callout(target, '天雷 ' + info.thunder.daysLeft + ' 日', '#1F5F91', 'rgba(226,241,252,0.96)');
+    }
+    if (realm === 'underworld' && info.strike.daysLeft > 0 && info.strike.node) {
+      var sn = findRealmEntry(info, info.strike.node);
+      callout(sn, '缉疫 ' + info.strike.daysLeft + ' 日', '#1F5F91', 'rgba(226,241,252,0.96)');
+    }
+    ctx.restore();
+  }
+
+  function renderRealm(ts) {
+    if (!isRealmPhase()) return;
+    var ctx = realmView.ctx;
+    if (!ctx) {
+      if (realmMapCanvas && !realmMapCanvas.hidden) realmResize();
+      ctx = realmView.ctx;
+      if (!ctx) return;
+    }
+    var info = game.getRealmInfo();
+    if (!info) return;
+    var realm = info.realm;
+    if (realmView.selectedId && !findRealmEntry(info, realmView.selectedId)) realmView.selectedId = null;
+    var w = realmView.cssW;
+    var h = realmView.cssH;
+    var scale = realmView.scale;
+    ensureRealmBg(realm);
+    ctx.save();
+    ctx.fillStyle = realm === 'heaven' ? '#EFE8D8' : '#171410';
+    ctx.fillRect(0, 0, w, h);
+    var bg = realmView.bg[realm];
+    if (bg && bg.complete && bg.naturalWidth > 0) {
+      ctx.drawImage(bg, realmView.offX, realmView.offY, REALM_MAP_W * scale, REALM_MAP_H * scale);
+    } else {
+      ctx.fillStyle = realm === 'heaven' ? 'rgba(70,62,50,0.08)' : 'rgba(255,255,255,0.05)';
+      ctx.fillRect(realmView.offX, realmView.offY, REALM_MAP_W * scale, REALM_MAP_H * scale);
+    }
+    drawRealmRoutes(ctx, info);
+    drawRealmNodes(ctx, info, ts);
+    drawRealmLabels(ctx, info);
+    drawRealmCallouts(ctx, info);
+    ctx.restore();
+  }
+
+  var REALM_LEGEND = {
+    heaven: '<span><i style="background:#1F6FA8"></i>天门云桥</span><span><i style="background:#C43628"></i>染疫宫阙</span><span><i style="background:#B08D3C"></i>阵眼宫</span><span><i style="background:#2E9BE6"></i>天雷</span>',
+    underworld: '<span><i style="background:#C43628"></i>染疫殿宇</span><span><i style="background:#1F6FA8"></i>莲花池</span><span><i style="background:#8A6E2C"></i>殿门</span><span><i style="background:#8C8678"></i>冥途</span>'
+  };
+
+  function syncRealmUi() {
+    var inRealm = isRealmPhase() && state.status === 'playing';
+    var realm = inRealm ? state.phase : '';
+    if (!inRealm) {
+      if (realmMapCanvas) {
+        realmMapCanvas.hidden = true;
+        realmMapCanvas.style.display = 'none';
+      }
+      if (canvas) canvas.style.display = '';
+      if (realmMech) {
+        realmMech.hidden = true;
+        realmMech.innerHTML = '';
+      }
+      if (realmBanner) {
+        realmBanner.hidden = true;
+        realmBanner.textContent = '';
+      }
+      if (legend && realmView.legendIsRealm) {
+        legend.innerHTML = realmView.mortalLegendHtml;
+        realmView.legendIsRealm = false;
+      }
+      if (lblInf) lblInf.textContent = '感染';
+      if (lblDead) lblDead.textContent = '死亡';
+      if (lblCure) lblCure.textContent = '解药';
+      if (lblAlert) lblAlert.textContent = '全球警觉';
+      if (lblCureTrack) lblCureTrack.textContent = '联合解药';
+      if (openCultivatorsBtn) {
+        var baseLabel = openCultivatorsBtn.getAttribute('data-base-label');
+        openCultivatorsBtn.textContent = baseLabel || '修士';
+        openCultivatorsBtn.title = '修士境界（C）';
+      }
+      return;
+    }
+    if (realmMapCanvas) {
+      if (realmMapCanvas.hidden || realmMapCanvas.style.display === 'none') {
+        realmMapCanvas.hidden = false;
+        realmMapCanvas.style.display = 'block';
+        realmResize();
+      }
+    }
+    if (canvas) canvas.style.display = 'none';
+    if (realmMech) realmMech.hidden = false;
+    if (legend && !realmView.legendIsRealm) {
+      legend.innerHTML = REALM_LEGEND[realm] || '';
+      realmView.legendIsRealm = true;
+    }
+    if (lblInf) lblInf.textContent = realm === 'heaven' ? '染疫仙神' : '染疫鬼众';
+    if (lblDead) lblDead.textContent = '病亡';
+    if (lblCure) lblCure.textContent = realm === 'heaven' ? '净世' : '度化';
+    if (lblAlert) lblAlert.textContent = realm === 'heaven' ? '全庭染疫' : '全府染疫';
+    if (lblCureTrack) lblCureTrack.textContent = realm === 'heaven' ? '周天净世' : '莲花池度化';
+    if (openCultivatorsBtn) {
+      if (!openCultivatorsBtn.getAttribute('data-base-label')) {
+        openCultivatorsBtn.setAttribute('data-base-label', openCultivatorsBtn.textContent);
+      }
+      openCultivatorsBtn.textContent = realm === 'heaven' ? '仙谱' : '鬼簿';
+      openCultivatorsBtn.title = (realm === 'heaven' ? '仙谱' : '鬼簿') + '（C）';
+    }
+  }
+
+  function updateRealmMech(info) {
+    if (!realmMech) return;
+    if (!info) {
+      realmMech.innerHTML = '';
+      if (realmBanner) realmBanner.hidden = true;
+      return;
+    }
+    var html = '';
+    if (info.realm === 'heaven') {
+      var starCount = 10;
+      var litStars = Math.floor(info.purge / 10);
+      var stars = '<span class="rm-stars" aria-hidden="true">';
+      for (var s = 0; s < starCount; s++) stars += '<span class="rm-star' + (s < litStars ? ' on' : '') + '"></span>';
+      stars += '</span>';
+      html += '<span class="rm-pill">' + stars + '周天净世 ' + Math.floor(info.purge) + '% · ' + info.purgeRate.toFixed(2) + '/日</span>';
+      if (info.eyeHot > 0) {
+        html += '<span class="rm-pill rm-warn">阵眼受损 ×' + info.eyeHot + '（速率 −' + Math.round(info.eyeSlow * 100) + '%）</span>';
+      }
+      html += '<span class="rm-pill rm-incense">香尽 ' + info.incenseNext + '/' + 45 + ' 日</span>';
+      if (info.thunder.daysLeft > 0) {
+        html += '<span class="rm-pill rm-thunder active">天雷诛邪 · 第' + info.thunder.layer + '重天 ' + info.thunder.daysLeft + ' 日</span>';
+      } else {
+        html += '<span class="rm-pill rm-meta">天雷待发 ' + info.strikeTimer + '/' + info.strikeInterval + ' 日</span>';
+      }
+      if (info.weakened) html += '<span class="rm-pill">雷部雷池皆染 · 间隔 ×2</span>';
+      if (info.daosway) html += '<span class="rm-pill rm-daosway">大道动摇 · 一重天已启</span>';
+      html += '<span class="rm-pill rm-meta">全庭染疫 ' + (info.ratio * 100).toFixed(1) + '%</span>';
+    } else {
+      var petals = '<span class="rm-petals" aria-hidden="true">';
+      var litPetals = Math.floor(info.lotus / 100 * 12);
+      for (var p = 0; p < 12; p++) {
+        var cls = 'rm-petal';
+        if (p < litPetals) cls += ' on';
+        if (p < info.lotusBlocks) cls += ' crack';
+        petals += '<span class="' + cls + '"></span>';
+      }
+      petals += '</span>';
+      html += '<span class="rm-pill">' + petals + '莲花池 ' + Math.floor(info.lotus) + '% · ' + info.lotusRate.toFixed(2) + '/日</span>';
+      if (info.lotusBlocks > 0) {
+        html += '<span class="rm-pill rm-warn">度化受阻 ×' + info.lotusBlocks + '（速率 −' + Math.round((1 - info.lotusSlow) * 100) + '%）</span>';
+      }
+      var seals = '<span class="rm-zhenhun" aria-hidden="true">';
+      for (var z = 0; z < 10; z++) {
+        seals += '<span class="rm-zhenhun-seal' + (info.yanwangEver[z] ? ' off' : '') + '"></span>';
+      }
+      seals += '</span>';
+      html += '<span class="rm-pill">' + seals + '阎王蒙疫 ' + info.yanwangEverCount + '/10 · 镇魂 ×' + info.zhenhunForce.toFixed(2) + '</span>';
+      if (info.strike.daysLeft > 0 && info.strike.node) {
+        var sn = findRealmEntry(info, info.strike.node);
+        html += '<span class="rm-pill rm-strike active">阴差缉疫 · ' + (sn ? (sn.short || sn.name) : info.strike.node) + ' ' + info.strike.daysLeft + ' 日</span>';
+      } else {
+        html += '<span class="rm-pill rm-meta">阴差待发 ' + info.strikeTimer + '/' + info.strikeInterval + ' 日</span>';
+      }
+      if (info.weakened) html += '<span class="rm-pill">一殿十殿皆染 · 间隔 ×2</span>';
+      if (info.reorder) html += '<span class="rm-pill rm-warn">轮回失序 · 已愈还尘 0.5%/日</span>';
+      html += '<span class="rm-pill rm-meta">全府染疫 ' + (info.ratio * 100).toFixed(1) + '%</span>';
+    }
+    realmMech.innerHTML = html;
+    if (realmBanner) {
+      if (info.realm === 'heaven' && info.daosway) {
+        realmBanner.textContent = '大道动摇 · 一重天云桥已开';
+        realmBanner.dataset.tone = 'heaven';
+        realmBanner.hidden = false;
+      } else if (info.realm === 'underworld' && info.reorder) {
+        realmBanner.textContent = '轮回失序 · 六道倒转';
+        realmBanner.dataset.tone = 'underworld';
+        realmBanner.hidden = false;
+      } else {
+        realmBanner.hidden = true;
+        realmBanner.textContent = '';
+      }
+    }
+  }
+
   function fmtNum(n) {
     return Math.round(n).toLocaleString('zh-CN');
   }
@@ -369,6 +1085,15 @@
   function updateHint() {
     if (state.status !== 'playing') {
       mapHint.textContent = '本局已终 · 可在「存档」新开一局';
+    } else if (isRealmPhase()) {
+      var code = state.phase === 'heaven' ? '仙谱' : '鬼簿';
+      if (countAffordable() > 0) {
+        mapHint.textContent = '有可解锁的进化 · E 三系进化 · C ' + code;
+      } else if (state.phase === 'heaven') {
+        mapHint.textContent = '点击宫阙查看详情 · 空格暂停 · 1/2/3 调速 · E 进化 · C 仙谱';
+      } else {
+        mapHint.textContent = '点击殿宇与地标查看详情 · 空格暂停 · 1/2/3 调速 · E 进化 · C 鬼簿';
+      }
     } else if (!state.startRegion) {
       mapHint.textContent = '先在图上点选地区设为起点 · 方可开始推演';
     } else if (state.boonOffer) {
@@ -404,11 +1129,29 @@
   }
 
   function updateStats() {
+    if (state.status === 'playing' && isRealmPhase()) {
+      var info = game.getRealmInfo();
+      if (info) {
+        dayEl.textContent = String(info.day);
+        statDna.textContent = Math.floor(state.dna).toLocaleString('zh-CN');
+        statInfected.textContent = fmtNum(info.totalI);
+        statDead.textContent = fmtNum(info.totalD);
+        statCure.textContent = Math.round(info.realm === 'heaven' ? info.purge : info.lotus) + '%';
+        syncRealmUi();
+        updateRealmMech(info);
+        updateEvolveBadge();
+        updateBoonBadge();
+        updateHint();
+        syncSpeedLock();
+        return;
+      }
+    }
     var infected = 0, dead = 0;
     for (var r = 0; r < state.regions.length; r++) {
       infected += state.regions[r].I;
       dead += state.regions[r].D;
     }
+    syncRealmUi();
     dayEl.textContent = String(state.day);
     statDna.textContent = Math.floor(state.dna).toLocaleString('zh-CN');
     statInfected.textContent = fmtNum(infected);
@@ -421,18 +1164,19 @@
   }
 
   function isSpeedLocked() {
-    return state.status === 'playing' && (!state.startRegion || state.phase !== 'mortal' || !!state.boonOffer);
+    return state.status === 'playing' && (!state.startRegion || state.phase === 'choice' || !!state.boonOffer);
   }
 
   function syncSpeedLock() {
     var locked = isSpeedLocked();
     var buttons = speedBox.querySelectorAll('button');
+    var lockTitle = state.boonOffer
+      ? '机缘临身，先作抉择'
+      : (state.phase === 'choice' ? '三界抉择之时不可推演' : '请先在地图上选择零号疫区');
     for (var b = 0; b < buttons.length; b++) {
       var sp = Number(buttons[b].getAttribute('data-speed'));
       buttons[b].disabled = locked && sp > 0;
-      buttons[b].title = (locked && sp > 0)
-        ? (state.boonOffer ? '机缘临身，先作抉择' : (state.phase !== 'mortal' ? '三界抉择之时不可推演' : '请先在地图上选择零号疫区'))
-        : '';
+      buttons[b].title = (locked && sp > 0) ? lockTitle : '';
     }
   }
 
@@ -443,6 +1187,22 @@
   }
 
   function updateTracker() {
+    if (state.status === 'playing' && isRealmPhase()) {
+      var info = game.getRealmInfo();
+      if (info) {
+        var ratioPct = Math.max(0, Math.min(100, info.ratio * 100));
+        var progress = info.realm === 'heaven' ? info.purge : info.lotus;
+        var progressTxt = Math.round(progress) + '%';
+        alertVal.textContent = ratioPct.toFixed(1) + '%';
+        alertBar.style.width = ratioPct + '%';
+        alertMark.style.display = 'none';
+        cureVal.textContent = progressTxt;
+        cureBar.style.width = Math.max(0, Math.min(100, progress)) + '%';
+        statCure.textContent = progressTxt;
+        return;
+      }
+    }
+    alertMark.style.display = '';
     alertVal.textContent = String(Math.round(state.awareness));
     alertBar.style.width = Math.max(0, Math.min(100, state.awareness)) + '%';
     cureVal.textContent = cureLabel();
@@ -479,6 +1239,10 @@
   }
 
   function renderInfoPanel() {
+    if (isRealmPhase() && game.getRealmInfo()) {
+      renderRealmInfoPanel();
+      return;
+    }
     var meta = DATA.byId[selectedId];
     var st = findStateRegion(selectedId);
     if (!meta || !st) {
@@ -523,6 +1287,146 @@
     }
   }
 
+  function renderRealmInfoPanel() {
+    var info = game.getRealmInfo();
+    if (!info) {
+      infoPanel.innerHTML = '<div class="info-empty"><span class="empty">两界战局尚未开启。</span></div>';
+      return;
+    }
+    var realm = info.realm;
+    var entry = findRealmEntry(info, realmView.selectedId);
+    var diffName = window.Engine.DIFFICULTIES[state.difficulty] ? window.Engine.DIFFICULTIES[state.difficulty].name : state.difficulty;
+    if (realm === 'heaven') {
+      if (!entry) {
+        var ever15 = 0;
+        for (var p = 0; p < info.palaces.length; p++) {
+          if (info.palaces[p].layer >= 2 && info.palaces[p].ever) ever15++;
+        }
+        infoPanel.innerHTML =
+          '<div class="region-main">' +
+            '<div class="region-name">天庭 · 九重天<span class="group">第 ' + info.day + ' 日 · 难度 ' + diffName + '</span></div>' +
+            '<div class="region-meta">' +
+              '<span>全庭人口 <b>' + fmtNum(info.totalPop) + '</b></span>' +
+              '<span>染疫 <b>' + fmtNum(info.totalI) + '</b>（' + (info.ratio * 100).toFixed(1) + '%）</span>' +
+              '<span>已愈 <b>' + fmtNum(info.totalR) + '</b></span>' +
+              '<span>病亡 <b>' + fmtNum(info.totalD) + '</b></span>' +
+              '<span>周天净世 <b>' + info.purge.toFixed(1) + '%</b></span>' +
+              '<span>天门已启 <b>' + countTrue(info.gates) + ' / 8</b></span>' +
+              '<span>大道 <b>' + (info.daosway ? '已动摇' : '未动摇') + '</b></span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="realm-brief">疫气自九重天接引云台而起；下层重天染疫达一成开启相邻天门，不足三成重封。' +
+            '二至九重十五宫尽曾染疫且全庭染疫 ≥40% 即 <b>大道动摇</b>，一重天大罗宫开放；昊天染疫即胜「大罗染劫」，周天净世 100% 即败「周天荡疫」。点击宫阙查看详情。</div>' +
+          '<div class="realm-quest">动摇进度：十五宫曾染 <b>' + ever15 + ' / 15</b> · 全庭染疫 <b>' + (info.ratio * 100).toFixed(1) + '%</b> · 香尽 <b>' + info.incenseCount + '</b> 次 · 天雷 <b>' + info.strikeCount + '</b> 次</div>';
+        return;
+      }
+      var layerBase = DATA.HEAVEN_LAYERS[entry.layer - 1] || { short: '', name: '', suscept: 1 };
+      var tags = '';
+      if (entry.id === 'jieyin') tags += '<em class="realm-tag first">首染入口</em>';
+      if (entry.eye) tags += '<em class="realm-tag eye' + (entry.ratio >= 0.20 ? ' hot' : '') + '">阵眼宫' + (entry.ratio >= 0.20 ? ' · 受损' : '') + '</em>';
+      if (entry.thunder) tags += '<em class="realm-tag thunder">天雷之源</em>';
+      if (entry.daluo) tags += '<em class="realm-tag daluo' + (info.daosway ? ' open' : '') + '">大罗 · ' + (DATA.HEAVEN_BY_ID[entry.id].daluoName || '昊天') + (info.daosway ? '已动摇' : '未动摇') + '</em>';
+      var routeParts = [];
+      for (var r = 0; r < DATA.HEAVEN_ROUTES.length; r++) {
+        var rt = DATA.HEAVEN_ROUTES[r];
+        if (rt.a !== entry.id && rt.b !== entry.id) continue;
+        var other = DATA.HEAVEN_BY_ID[rt.a === entry.id ? rt.b : rt.a];
+        if (!other) continue;
+        if (rt.type === 'cloud') routeParts.push('云路 · ' + other.name);
+        else routeParts.push('天门（通' + other.name + '）' + (info.gates[rt.gate - 1] ? '启' : '闭'));
+      }
+      infoPanel.innerHTML =
+        '<div class="region-main">' +
+          '<div class="region-name"><span class="dot" style="background:' + (entry.eye ? '#B08D3C' : entry.daluo ? '#C43628' : '#1F6FA8') + '"></span>' + entry.name +
+            '<span class="group">' + layerBase.short + ' · ' + layerBase.name + '</span>' +
+            (tags ? '<span class="realm-badges">' + tags + '</span>' : '') +
+          '</div>' +
+          '<div class="region-meta">' +
+            '<span>易感系数 <b>' + layerBase.suscept.toFixed(2) + '</b></span>' +
+            '<span>人口 <b>' + fmtNum(entry.pop) + '</b></span>' +
+            '<span>染疫 <b>' + fmtNum(entry.I) + '</b>（' + (entry.ratio * 100).toFixed(1) + '%）</span>' +
+            '<span>已愈 <b>' + fmtNum(entry.R) + '</b></span>' +
+            '<span>病亡 <b>' + fmtNum(entry.D) + '</b></span>' +
+            '<span>状态 <b>' + (entry.ever ? (entry.I > 0.5 ? '染疫中' : '曾染疫') : '未染') + '</b></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="realm-detail-line">位格：' +
+          (entry.zhen.pop ? '<span>真仙 <b>' + fmtNum(entry.zhen.I) + '</b> / ' + fmtNum(entry.zhen.pop) + '</span>　' : '') +
+          (entry.jin.pop ? '<span>金仙 <b>' + fmtNum(entry.jin.I) + '</b> / ' + fmtNum(entry.jin.pop) + '</span>' : '') +
+          (entry.daluo.pop ? '<span>大罗（昊天）<b>' + (entry.daluo.I > 0 ? '染疫' : (entry.ever ? '已愈' : (info.daosway ? '未染' : '大道封闭 · 不染'))) + '</b></span>' : '') +
+        '</div>' +
+        '<div class="realm-detail-line">连通：' + (routeParts.length ? routeParts.join('　') : '无') + '</div>' +
+        (entry.eye ? '<div class="realm-detail-line">阵眼：本宫染疫率 ≥20% 时周天净世减速 12%（当前' + (entry.ratio >= 0.20 ? '<span class="warn">已受损</span>' : '未受损') + '）。</div>' : '') +
+        (entry.thunder ? '<div class="realm-detail-line">雷源：雷部与雷池皆曾染疫后，天雷间隔加倍。</div>' : '') +
+        (entry.daluo ? '<div class="realm-detail-line">' + (info.daosway ? '大道已动摇，一重天云桥已开；昊天一旦染疫即达成胜利「大罗染劫」。' : '大道未动摇：二至九重 15 宫全部曾染疫、且全庭染疫 ≥40% 方开一重天云桥。') + '</div>' : '');
+      return;
+    }
+    if (!entry) {
+      infoPanel.innerHTML =
+        '<div class="region-main">' +
+          '<div class="region-name">地府 · 十殿幽冥<span class="group">第 ' + info.day + ' 日 · 难度 ' + diffName + '</span></div>' +
+          '<div class="region-meta">' +
+            '<span>全府人口 <b>' + fmtNum(info.totalPop) + '</b></span>' +
+            '<span>染疫 <b>' + fmtNum(info.totalI) + '</b>（' + (info.ratio * 100).toFixed(1) + '%）</span>' +
+            '<span>已愈 <b>' + fmtNum(info.totalR) + '</b></span>' +
+            '<span>病亡 <b>' + fmtNum(info.totalD) + '</b></span>' +
+            '<span>莲花池 <b>' + info.lotus.toFixed(1) + '%</b></span>' +
+            '<span>阎王蒙疫 <b>' + info.yanwangEverCount + ' / 10</b></span>' +
+            '<span>殿门已启 <b>' + countTrue(info.doors) + ' / 9</b></span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="realm-brief">疫气自鬼门关沿黄泉路扩散；十殿成链，前殿染疫达一成开启后一殿门、不足三成重封，九殿曾染疫则后门直通轮回台。' +
+          '十殿阎王全部曾染疫即胜「十殿蒙疫」；莲花池 100% 地藏王苏醒即败「地藏苏醒」。点击殿宇或地标查看详情。</div>' +
+        '<div class="realm-quest">当前：莲花池 <b>' + info.lotus.toFixed(1) + '%</b>（' + info.lotusRate.toFixed(2) + '/日）· 度化受阻 <b>×' + info.lotusBlocks + '</b> · 镇魂 <b>×' + info.zhenhunForce.toFixed(2) + '</b> · ' + (info.backdoor ? '<b>后门已开</b>' : '后门未开') + ' · ' + (info.reorder ? '<b>轮回失序</b>' : '轮回安定') + '</div>';
+      return;
+    }
+    var tags2 = '';
+    if (entry.kind === 'hall') tags2 += '<em class="realm-tag">第 ' + entry.hall + ' 殿 · ' + entry.king + '</em>';
+    else tags2 += '<em class="realm-tag">地标</em>';
+    if (entry.id === 'guimen') tags2 += '<em class="realm-tag first">首染入口</em>';
+    if (entry.azure) tags2 += '<em class="realm-tag azure">莲花池 · 地藏王道场</em>';
+    if (info.reorder && entry.id === 'lunhui') tags2 += '<em class="realm-tag first">轮回失序</em>';
+    if (info.strike.daysLeft > 0 && info.strike.node === entry.id) tags2 += '<em class="realm-tag thunder">阴差缉疫 · ' + info.strike.daysLeft + ' 日</em>';
+    var routes2 = [];
+    for (var r2 = 0; r2 < DATA.UNDERWORLD_ROUTES.length; r2++) {
+      var rt2 = DATA.UNDERWORLD_ROUTES[r2];
+      if (rt2.a !== entry.id && rt2.b !== entry.id) continue;
+      var other2 = DATA.UNDERWORLD_BY_ID[rt2.a === entry.id ? rt2.b : rt2.a];
+      if (!other2) continue;
+      var oname = other2.short || other2.name;
+      if (rt2.type === 'path') routes2.push('冥途 · ' + oname);
+      else if (rt2.type === 'door') routes2.push('殿门 · ' + oname + '（' + (info.doors[rt2.door - 1] ? '启' : '闭') + '）');
+      else routes2.push('后门 · ' + oname + '（' + (info.backdoor ? '启' : '闭') + '）');
+    }
+    var classLine = '';
+    if (entry.kind === 'hall') {
+      if (entry.yanwang && entry.yanwang.pop) classLine += '阎王 <b>' + (info.yanwangEver[entry.hall - 1] ? '已染疫' : '未染 · 镇魂中') + '</b>　';
+      if (entry.panguan && entry.panguan.pop) classLine += '判官 <b>' + fmtNum(entry.panguan.I) + '</b> / ' + fmtNum(entry.panguan.pop) + '　';
+      if (entry.yinchai && entry.yinchai.pop) classLine += '阴差 <b>' + fmtNum(entry.yinchai.I) + '</b> / ' + fmtNum(entry.yinchai.pop) + '　';
+      if (entry.guizu && entry.guizu.pop) classLine += '鬼卒游魂 <b>' + fmtNum(entry.guizu.I) + '</b> / ' + fmtNum(entry.guizu.pop);
+    } else if (entry.suscept !== undefined) {
+      classLine += '易感系数 <b>' + entry.suscept.toFixed(2) + '</b>';
+    }
+    infoPanel.innerHTML =
+      '<div class="region-main">' +
+        '<div class="region-name"><span class="dot" style="background:' + (entry.azure ? '#2E9BE6' : entry.kind === 'hall' ? '#C43628' : '#8C8678') + '"></span>' + entry.name +
+          (tags2 ? '<span class="realm-badges">' + tags2 + '</span>' : '') +
+        '</div>' +
+        '<div class="region-meta">' +
+          '<span>人口 <b>' + fmtNum(entry.pop) + '</b></span>' +
+          '<span>染疫 <b>' + fmtNum(entry.I) + '</b>（' + (entry.ratio * 100).toFixed(1) + '%）</span>' +
+          '<span>已愈 <b>' + fmtNum(entry.R) + '</b></span>' +
+          '<span>病亡 <b>' + fmtNum(entry.D) + '</b></span>' +
+          '<span>状态 <b>' + (entry.ever ? (entry.I > 0.5 ? '染疫中' : '曾染疫') : '未染') + '</b></span>' +
+        '</div>' +
+      '</div>' +
+      (classLine ? '<div class="realm-detail-line">' + classLine + '</div>' : '') +
+      (entry.dizang ? '<div class="realm-detail-line">地藏王：不染疫，常驻莲花池；池满 100% 即苏醒，本局告败（当前 <b>' + info.lotus.toFixed(1) + '%</b>）。</div>' : '') +
+      (entry.kind === 'hall' && info.lotusBlocks > 0 ? '<div class="realm-detail-line">度化受阻：同时有 ' + info.hotHalls + ' 殿染疫率 ≥20%，莲花池减速至 ' + Math.round(info.lotusSlow * 100) + '%。</div>' : '') +
+      '<div class="realm-detail-line">连通：' + (routes2.length ? routes2.join('　') : '无') + '</div>' +
+      (entry.kind === 'hall' ? '<div class="realm-detail-line">链位：第 ' + entry.hall + ' 殿（' + entry.king + '）；本殿染疫率达一成开启下一殿门，不足三成重封。' + (entry.hall === 9 ? '九殿曾染疫后后门直通轮回台。' : '') + '</div>' : '');
+  }
+
   infoPanel.addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-difficulty]');
     if (!btn) return;
@@ -535,6 +1439,19 @@
 
   // ---- M4：快报、突发事件、结局 ----
   var NEWS_KIND = { milestone: '里程碑', event: '突发事件', ending: '终局', boon: '机缘' };
+  var ENDING_ART = {
+    purge: 'ending-purge.jpg',
+    cure: 'ending-cure.jpg',
+    collapse: 'ending-collapse.jpg',
+    timeout: 'ending-timeout.jpg',
+    hedao: 'ending-hedao.jpg',
+    mortal_end: 'ending-purge.jpg',
+    heaven_win: 'ending-heaven-win.jpg',
+    heaven_purge: 'ending-heaven-purge.jpg',
+    underworld_win: 'ending-underworld-win.jpg',
+    underworld_awaken: 'ending-underworld-awaken.jpg'
+  };
+
 
   function updateNews() {
     var list = state.news;
@@ -611,7 +1528,7 @@
     endingTitle.textContent = meta.title;
     endingText.textContent = meta.text;
     if (endingArt) {
-      var endingArtFile = state.ending === 'mortal_end' ? 'ending-purge.jpg' : ('ending-' + state.ending + '.jpg');
+      var endingArtFile = ENDING_ART[state.ending] || ('ending-' + state.ending + '.jpg');
       endingArt.src = 'assets/' + endingArtFile;
       endingArt.alt = meta.title + ' 插画';
     }
@@ -623,11 +1540,23 @@
       worldPop += rr.pop;
     }
     var diff = window.Engine.DIFFICULTIES[state.difficulty];
+    var extraStats = '';
+    var realmInfo = (isRealmPhase() || !!state.heaven || !!state.underworld) ? game.getRealmInfo() : null;
+    if (realmInfo && realmInfo.realm === 'heaven') {
+      extraStats += '<div class="es-item"><span>天庭历时</span><b>' + realmInfo.day + ' 日</b></div>' +
+        '<div class="es-item"><span>周天净世</span><b>' + Math.round(realmInfo.purge) + '%</b></div>' +
+        '<div class="es-item"><span>大罗</span><b>' + (realmInfo.daluoEver ? '昊天染疫' : '未染') + '</b></div>';
+    } else if (realmInfo && realmInfo.realm === 'underworld') {
+      extraStats += '<div class="es-item"><span>地府历时</span><b>' + realmInfo.day + ' 日</b></div>' +
+        '<div class="es-item"><span>莲花池</span><b>' + Math.round(realmInfo.lotus) + '%</b></div>' +
+        '<div class="es-item"><span>十殿阎王</span><b>蒙疫 ' + realmInfo.yanwangEverCount + ' / 10</b></div>';
+    }
     endingStats.innerHTML =
       '<div class="es-item"><span>难度</span><b>' + (diff ? diff.name : state.difficulty) + '</b></div>' +
       '<div class="es-item"><span>疫区</span><b>' + infectedRegions + ' / ' + state.regions.length + '</b></div>' +
       '<div class="es-item"><span>病亡</span><b>' + fmtNum(dead) + '（' + (worldPop ? (dead / worldPop * 100).toFixed(1) : '0.0') + '%）</b></div>' +
-      '<div class="es-item"><span>种子</span><b>' + state.seed + '</b></div>';
+      '<div class="es-item"><span>种子</span><b>' + state.seed + '</b></div>' +
+      extraStats;
     renderEndingQi();
     endingModal.hidden = false;
   }
@@ -668,6 +1597,7 @@
       detail.push('难度 ×' + b.diffMult);
     }
     if (b.qiGainMult > 0) detail.push('聚灵玉壶 +' + Math.round(b.qiGainMult * 100) + '%');
+    if (res.won && b.realmMult > 1) detail.push('两界通关 ×' + b.realmMult);
     if (res.won && b.firstWinBonus > 0) detail.push('首通 +' + b.firstWinBonus);
     endingQi.innerHTML =
       '<div class="eq-line"><span>' + (res.won ? '收夺灵气' : '残余灵气') + '</span><b>+' + res.qi + '</b></div>' +
@@ -710,6 +1640,10 @@
     endingShown = false;
     selectedId = null;
     renderer.setSelected(null);
+    realmView.selectedId = null;
+    realmView.hoverId = null;
+    realmView.lastDraw = 0;
+    if (realmMapCanvas) realmMapCanvas.style.cursor = 'default';
     lastEventKey = '';
     var log = state.eventLog;
     if (log.length) {
@@ -726,6 +1660,7 @@
     updateEventToast();
     renderInfoPanel();
     renderer.render();
+    if (isRealmPhase() && state.status === 'playing') renderRealm();
     if (state.status !== 'playing') showEnding();
     syncRealmLayer();
     if (state.status === 'playing' && state.boonOffer) showBoonOffer(0);
@@ -786,7 +1721,99 @@
   }
 
   // ---- §5.8A3 修士境界面板 / 化神异象层 ----
+  function specRowHtml(opts) {
+    return '<div class="realm-spec-row ' + opts.cls + '" role="listitem">' +
+      '<span class="realm-spec-seal" aria-hidden="true">' + opts.seal + '</span>' +
+      '<span class="realm-spec-name">' + opts.name + (opts.em ? '<em>' + opts.em + '</em>' : '') + '</span>' +
+      '<span class="realm-spec-nums"><b>' + opts.count + '</b><span class="rs-meta">' + opts.meta + '</span></span>' +
+      (opts.note ? '<span class="realm-spec-note">' + opts.note + '</span>' : '') +
+    '</div>';
+  }
+
+  function renderHeavenRoster() {
+    var info = game.getRealmInfo();
+    if (!info || info.realm !== 'heaven') { cultivatorsBody.innerHTML = ''; return; }
+    var c = info.classes;
+    var ever15 = 0;
+    for (var p = 0; p < info.palaces.length; p++) {
+      if (info.palaces[p].layer >= 2 && info.palaces[p].ever) ever15++;
+    }
+    cultivatorsTopEl.textContent = '大道动摇 ' + (info.daosway ? '已动摇' : '未动摇') + ' · 全庭染疫 ' + (info.ratio * 100).toFixed(1) + '%';
+    var html = '<p class="cult-intro">天庭九重天共十六宫，位格自真仙、金仙而至大罗。位格越高越不易染疫：真仙抗染、金仙次之，大罗唯昊天一位；大道未动摇时大罗宫封闭不染，二至九重十五宫尽曾染疫且全庭染疫达四成，大道动摇，一重天云桥方开。</p>';
+    html += '<div class="realm-spec-list" role="list">';
+    html += specRowHtml({
+      cls: 'zhen', seal: '真', name: '真仙', count: fmtNum(c.zhen.pop),
+      meta: '<span class="rs-i">染 ' + fmtNum(c.zhen.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.zhen.R) + '</span>',
+      note: '位格抗染 · 常驻各宫清修'
+    });
+    html += specRowHtml({
+      cls: 'jin', seal: '金', name: '金仙', count: fmtNum(c.jin.pop),
+      meta: '<span class="rs-i">染 ' + fmtNum(c.jin.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.jin.R) + '</span>',
+      note: '位格抗染更甚 · 各宫金仙'
+    });
+    var daluo = c.daluo;
+    var daluoMeta;
+    if (daluo.I > 0) daluoMeta = '<span class="rs-i">染疫中</span>';
+    else if (daluo.ever) daluoMeta = '<span class="rs-r">已愈</span>';
+    else if (info.daosway) daluoMeta = '<span class="rs-zero">未染</span>';
+    else daluoMeta = '<span class="rs-zero">大道封闭</span>';
+    html += specRowHtml({
+      cls: 'daluo ' + (info.daosway ? 'unlocked' : 'locked'), seal: '罗', name: '大罗', em: '唯一 · 昊天', count: fmtNum(daluo.pop),
+      meta: daluoMeta,
+      note: info.daosway ? '大道已动摇 · 一重天大罗宫开放，昊天染疫即胜「大罗染劫」' : '大道未动摇 · 大罗宫封闭；需二至九重十五宫尽曾染疫且全庭染疫 ≥40%'
+    });
+    html += '</div>';
+    html += '<p class="realm-roster-foot">动摇进度：十五宫曾染 <b>' + ever15 + ' / 15</b> · 全庭染疫 <b>' + (info.ratio * 100).toFixed(1) + '%</b> · 周天净世 <b>' + info.purge.toFixed(1) + '%</b></p>';
+    cultivatorsBody.innerHTML = html;
+  }
+
+  function renderUnderworldRoster() {
+    var info = game.getRealmInfo();
+    if (!info || info.realm !== 'underworld') { cultivatorsBody.innerHTML = ''; return; }
+    var c = info.classes;
+    cultivatorsTopEl.textContent = '阎王蒙疫 ' + info.yanwangEverCount + ' / 10 · 全府染疫 ' + (info.ratio * 100).toFixed(1) + '%';
+    var html = '<p class="cult-intro">地府无修为，只有鬼：十殿阎王为首领，其下判官、阴差与鬼卒游魂；地藏王常驻莲花池，不染疫。未染疫的阎王各以「十殿镇魂」压制全府感染力，却也令莲花池涨得更快；十殿阎王全部曾染疫即胜，莲花池满 100% 地藏王苏醒即败。</p>';
+    html += '<div class="realm-spec-list" role="list">';
+    html += specRowHtml({
+      cls: 'yanwang', seal: '王', name: '十殿阎王', em: '蒙疫 ' + info.yanwangEverCount + ' / 10', count: fmtNum(c.yanwang.pop),
+      meta: '<span class="rs-i">染 ' + fmtNum(c.yanwang.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.yanwang.R) + '</span>',
+      note: '各殿之首 · 未染者镇魂：全府感染力 ×0.98/名、莲花池速率 +2%/名'
+    });
+    html += '<details class="realm-kings"><summary>十殿名录（点击展开）</summary><div class="realm-king-list">';
+    for (var h = 0; h < info.halls.length; h++) {
+      var hall = info.halls[h];
+      html += '<span class="realm-king' + (hall.yanwangEver ? ' ever' : '') + '">' + hall.king + '<i>' + (hall.yanwangEver ? '✓' : '') + '</i></span>';
+    }
+    html += '</div></details>';
+    html += specRowHtml({
+      cls: 'panguan', seal: '判', name: '判官', count: fmtNum(c.panguan.pop),
+      meta: '<span class="rs-i">染 ' + fmtNum(c.panguan.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.panguan.R) + '</span>',
+      note: '轮回台染疫后：已愈判官每日可重新感疫'
+    });
+    html += specRowHtml({
+      cls: 'yinchai', seal: '差', name: '阴差', em: '牛头马面 · 黑白无常 · 孟婆', count: fmtNum(c.yinchai.pop),
+      meta: '<span class="rs-i">染 ' + fmtNum(c.yinchai.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.yinchai.R) + '</span>',
+      note: '行走各域的拘魂使者'
+    });
+    html += specRowHtml({
+      cls: 'guizu', seal: '卒', name: '鬼卒 · 游魂', count: fmtNum(c.guizu.pop),
+      meta: '<span class="rs-i">染 ' + fmtNum(c.guizu.I) + '</span><span class="rs-r">愈 ' + fmtNum(c.guizu.R) + '</span>',
+      note: '数量最众 · 轮回失序后已愈者亦可重新感疫'
+    });
+    var dz = c.dizang;
+    html += specRowHtml({
+      cls: 'dizang', seal: '藏', name: '地藏王', em: '不染疫', count: fmtNum(dz.pop),
+      meta: info.lotus >= 100 ? '<span class="rs-i">已苏醒</span>' : '<span class="rs-zero">池 ' + info.lotus.toFixed(1) + '%</span>',
+      note: '常驻莲花池 · 莲花池进度满 100% 即苏醒，本局告败'
+    });
+    html += '</div>';
+    html += '<p class="realm-roster-foot">莲花池 <b>' + info.lotus.toFixed(1) + '%</b>（' + info.lotusRate.toFixed(2) + '/日）· 度化受阻 <b>×' + info.lotusBlocks + '</b> · 十殿镇魂 <b>×' + info.zhenhunForce.toFixed(2) + '</b> · ' + (info.backdoor ? '<b>后门已启</b>' : '后门未启') + ' · ' + (info.reorder ? '<b>轮回失序</b>' : '轮回安定') + '</p>';
+    cultivatorsBody.innerHTML = html;
+  }
+
   function renderCultivators() {
+    if (state.phase === 'heaven') { renderHeavenRoster(); return; }
+    if (state.phase === 'underworld') { renderUnderworldRoster(); return; }
     var counts = game.getRealmCounts();
     var highest = game.getHighestRealm();
     var realms = window.Engine.REALMS;
@@ -811,6 +1838,8 @@
     if (!helpModal.hidden || !saveModal.hidden || !evolveModal.hidden) return;
     prevSpeedBeforeModal = speed;
     setSpeed(0);
+    var titleEl = document.getElementById('cultivatorsTitle');
+    if (titleEl) titleEl.textContent = state.phase === 'heaven' ? '仙谱' : state.phase === 'underworld' ? '鬼簿' : '修士境界';
     renderCultivators();
     cultivatorsModal.hidden = false;
   }
@@ -1168,7 +2197,7 @@
     updateStats();
     updateTracker();
     updateNews();
-    renderer.render();
+    if (isRealmPhase()) renderRealm(); else renderer.render();
     renderInfoPanel();
     syncRealmLayer();
     if (state.status !== 'playing') {
@@ -1187,7 +2216,7 @@
       if (!boonsModal.hidden) renderBoonsModal();
       return;
     }
-    if (state.status === 'playing' && state.phase === 'mortal') setSpeed(prev);
+    if (state.status === 'playing' && state.phase !== 'choice') setSpeed(prev);
   }
 
   function backFromBoonLayer() {
@@ -1889,7 +2918,7 @@
     if (!res.ok) return;
     writeAutosave();
     updateStats();
-    renderer.render();
+    if (isRealmPhase()) renderRealm(); else renderer.render();
     renderTabs();
     renderUpgradeList(id);
     renderInfoPanel();
@@ -1921,7 +2950,7 @@
       s = 0;
       mapHint.textContent = state.boonOffer
         ? '机缘临身，先作抉择'
-        : (state.phase !== 'mortal'
+        : (state.phase === 'choice'
           ? '三界抉择之时，天机暂驻'
           : '尚未择定零号疫区 · 请先点击地图上的地区并设为起点');
     }
@@ -2043,7 +3072,7 @@
     if (!lastTs) lastTs = ts;
     var dt = Math.min(0.25, (ts - lastTs) / 1000);
     lastTs = ts;
-    if (speed > 0 && state.status === 'playing' && state.startRegion && state.phase === 'mortal' && !state.boonOffer) {
+    if (speed > 0 && state.status === 'playing' && state.startRegion && state.phase !== 'choice' && !state.boonOffer) {
       accumulator += dt * daysPerSecondAt1x * (speed === 1 ? 1 : speed === 2 ? 2 : 3.5);
       var advanced = false;
       var whileGuard = 0;
@@ -2051,7 +3080,7 @@
         accumulator -= 1;
         game.tick();
         advanced = true;
-        if (state.status !== 'playing' || state.phase !== 'mortal') break;
+        if (state.status !== 'playing' || state.phase === 'choice') break;
         if (state.omenSeen && !lastOmenSeen) break;
         if (state.boonOffer) break;
       }
@@ -2060,7 +3089,7 @@
         updateTracker();
         updateNews();
         updateEventToast();
-        renderer.render();
+        if (isRealmPhase()) renderRealm(ts); else renderer.render();
         renderInfoPanel();
         var omenNew = state.omenSeen && !lastOmenSeen;
         lastOmenSeen = !!state.omenSeen;
@@ -2069,11 +3098,12 @@
           setSpeed(0);
           hideOmenLayer();
           showEnding();
-        } else if (state.phase !== 'mortal') {
+        } else if (state.phase === 'choice') {
           setSpeed(0);
           hideOmenLayer();
           writeAutosave();
           syncRealmLayer();
+          updateHint();
         } else if (omenNew) {
           writeAutosave();
           showOmen();
@@ -2085,13 +3115,22 @@
         }
       }
     }
+    if (isRealmPhase() && state.status === 'playing' && realmMapCanvas && !realmMapCanvas.hidden) {
+      if (!realmView.lastDraw || ts - realmView.lastDraw >= 120) {
+        realmView.lastDraw = ts;
+        renderRealm(ts);
+      }
+    }
     requestAnimationFrame(frame);
   }
 
   resetUiAfterLoad(false);
   if (!autoSavedAt) writeAutosave();
   if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(function () { renderer.render(); });
+    document.fonts.ready.then(function () {
+      renderer.render();
+      if (isRealmPhase() && realmView.ctx) renderRealm();
+    });
   }
   requestAnimationFrame(frame);
 })();
