@@ -588,25 +588,10 @@
         ctx.stroke();
         ctx.restore();
       }
+      // 节点形体（§9.2）：天庭十六宫=方印（朱砂印泥白文，大罗双廓）；地府十殿=大殿方印+洇朱光晕，地标=圆墉（纸底墨廓，莲花池天青）
+      var squareNode = realm === 'heaven' || node.kind === 'hall';
       ctx.save();
-      var grad = ctx.createRadialGradient(s.x - rad * 0.35, s.y - rad * 0.4, rad * 0.2, s.x, s.y, rad * 1.08);
-      if (lockedDaluo) {
-        grad.addColorStop(0, '#FDFBF4');
-        grad.addColorStop(1, '#EFE9D9');
-      } else if (infected) {
-        grad.addColorStop(0, '#FDF3EC');
-        grad.addColorStop(1, '#EFD5C9');
-      } else if (realm === 'underworld' && node.azure) {
-        grad.addColorStop(0, '#F4FAFE');
-        grad.addColorStop(1, '#D5EAF7');
-      } else {
-        grad.addColorStop(0, '#FDFAF2');
-        grad.addColorStop(1, '#ECE3CD');
-      }
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
-      ctx.fill();
+      var glyphColor = '#2E2A23';
       var strokeColor = '#5B5548';
       var strokeW = 1.7;
       if (lockedDaluo) { strokeColor = '#B08D3C'; strokeW = 1.8; }
@@ -615,15 +600,73 @@
       else if (infected) { strokeColor = '#C43628'; strokeW = 2.1; }
       else if (ever) { strokeColor = '#9A4A3A'; strokeW = 1.9; }
       else if (realm === 'underworld' && node.kind === 'hall') { strokeColor = '#8A6E2C'; strokeW = 1.8; }
-      if (lockedDaluo) ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = strokeColor;
-      ctx.lineWidth = strokeW;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = lockedDaluo ? '#8C8678' : (infected ? '#8E241A' : (realm === 'underworld' && node.azure ? '#1F5F91' : '#2E2A23'));
-      ctx.font = realmGlyphFont(Math.max(9.5, rad * 1.02));
+      var grad;
+      if (squareNode && infected) {
+        grad = ctx.createLinearGradient(s.x, s.y - rad, s.x, s.y + rad);
+        grad.addColorStop(0, '#CD4A38');
+        grad.addColorStop(1, '#A82C1E');
+        glyphColor = '#FBF6E8';
+        strokeColor = '#571309';
+        strokeW = 1.5;
+        ctx.shadowColor = realm === 'underworld' ? 'rgba(196,54,40,0.75)' : 'rgba(196,54,40,0.5)';
+        ctx.shadowBlur = realm === 'underworld' ? 10 : 7;
+      } else {
+        if (lockedDaluo) grad = null;
+        else if (infected) glyphColor = '#8E241A';
+        else if (realm === 'underworld' && node.azure) glyphColor = '#1F5F91';
+        if (squareNode) {
+          grad = ctx.createLinearGradient(s.x, s.y - rad, s.x, s.y + rad);
+          if (lockedDaluo) { grad.addColorStop(0, '#FDFBF4'); grad.addColorStop(1, '#F3EDDC'); }
+          else if (realm === 'underworld' && !infected) {
+            grad.addColorStop(0, '#EFE7D4');
+            grad.addColorStop(1, '#DDD1B6');
+            if (!ever) glyphColor = '#3D382E';
+          } else { grad.addColorStop(0, '#FDFAF2'); grad.addColorStop(1, '#ECE3CD'); }
+        } else {
+          grad = ctx.createRadialGradient(s.x - rad * 0.35, s.y - rad * 0.4, rad * 0.2, s.x, s.y, rad * 1.08);
+          if (lockedDaluo) { grad.addColorStop(0, '#FDFBF4'); grad.addColorStop(1, '#EFE9D9'); }
+          else if (infected) { grad.addColorStop(0, '#FDF3EC'); grad.addColorStop(1, '#EFD5C9'); }
+          else if (realm === 'underworld' && node.azure) { grad.addColorStop(0, '#F4FAFE'); grad.addColorStop(1, '#D5EAF7'); }
+          else { grad.addColorStop(0, '#FDFAF2'); grad.addColorStop(1, '#ECE3CD'); }
+        }
+      }
+      if (squareNode) {
+        var half = rad * 0.92;
+        var rx = Math.min(3.5, half * 0.28);
+        if (lockedDaluo) ctx.setLineDash([3, 3]);
+        if (grad) ctx.fillStyle = grad;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(s.x - half, s.y - half, half * 2, half * 2, rx);
+        else ctx.rect(s.x - half, s.y - half, half * 2, half * 2);
+        if (grad) ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = strokeW;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (realm === 'heaven' && node.daluo) {
+          ctx.strokeStyle = lockedDaluo ? 'rgba(176,141,60,0.8)' : 'rgba(196,54,40,0.85)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(s.x - half - 3.4, s.y - half - 3.4, (half + 3.4) * 2, (half + 3.4) * 2, rx + 1.4);
+          else ctx.rect(s.x - half - 3.4, s.y - half - 3.4, (half + 3.4) * 2, (half + 3.4) * 2);
+          ctx.stroke();
+        }
+      } else {
+        if (grad) ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+        if (grad) ctx.fill();
+        if (lockedDaluo) ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = strokeW;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = lockedDaluo ? '#8C8678' : glyphColor;
+      ctx.font = realmGlyphFont(Math.max(9.5, rad * (squareNode ? 1.06 : 1.02)));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(node.glyph || String(node.name || '').charAt(0), s.x, s.y + 0.5);
