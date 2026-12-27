@@ -516,9 +516,13 @@ test('§5.8B：彻底统治——全部地区染病且未达肃清阈值即进�
   assert.equal(game.chooseRealm('heaven'), true);
   assert.equal(state.phase, 'heaven');
   assert.equal(game.chooseRealm('underworld'), false);
+  const heavenDay = state.day;
   game.tick();
-  assert.equal(state.day, frozenDay, '选定界域后待启阶段不应推进');
-  assert.ok(state.news.some(n => n.text.includes('攻打天庭')));
+  assert.equal(state.day, heavenDay + 1, '选定天庭后应开始推进九重天日程');
+  assert.equal(state.heaven.day, 1, '天庭日数同步推进');
+  assert.equal(Object.keys(state.heaven.palaces).length, 16, '天庭应初始化 16 宫');
+  assert.ok(game.getRealmInfo().totalPop === 97001, '天庭总人口 97001');
+  assert.ok(game.state.news.some(n => n.text.includes('攻打天庭')));
 });
 
 test('§5.8B：「留驻人界」结束选项——直接终局胜利 mortal_end，按人界正常灵气结算', () => {
@@ -1340,14 +1344,14 @@ test('§5.8C：机缘效果生效、位面折减与修士干涉', () => {
   assert.equal(g.chooseRealm('heaven'), true);
   assert.ok(Math.abs(g.state.modifiers.dnaMult - 0.10) < 1e-9, '资源类不折减');
   assert.ok(Math.abs(g.state.modifiers.airSpreadMult - 0.075) < 1e-9, '传播类天庭折减 50%');
-  assert.ok(Math.abs(g.state.modifiers.cultivationSlow - 0.024) < 1e-9, '修士干涉天庭折减 30%');
+  assert.ok(Math.abs(g.state.modifiers.cultivationSlow - 0) < 1e-9, '两界无修士修行，修行折减清零');
   assert.ok(Math.abs(g.state.modifiers.cureSlow - 0.03) < 1e-9);
 
   const g2 = Engine.loadGame(sraw);
   assert.equal(g2.chooseRealm('underworld'), true);
   assert.ok(Math.abs(g2.state.modifiers.dnaMult - 0.10) < 1e-9);
   assert.ok(Math.abs(g2.state.modifiers.airSpreadMult - 0.075) < 1e-9);
-  assert.ok(Math.abs(g2.state.modifiers.cultivationSlow - 0.024) < 1e-9);
+  assert.ok(Math.abs(g2.state.modifiers.cultivationSlow - 0) < 1e-9, '地府修行折减清零');
 
   // 属性叠加型机缘：进入位面后 attributes 同步更新（taixu: infectivity +0.15 -> 天庭 +0.075）
   const traw = JSON.parse(JSON.stringify(sraw));
@@ -1845,8 +1849,8 @@ test('§5.8A3：凡人入道（无 → 练气）——确定性、结构约束�
   assert.ok(sim.entrants >= 250 && sim.entrants <= 900, '普通难度整局凡人入道应在 300–800 量级：' + sim.entrants);
 });
 
-test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机缘扩容、结算加成与存档 v4', () => {
-  assert.equal(Engine.SAVE_VERSION, 4);
+test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机缘扩容、结算加成与存档 v5', () => {
+  assert.equal(Engine.SAVE_VERSION, 5);
   assert.equal(MetaData.SHOP_ITEMS.length, 12);
   assert.deepEqual(MetaData.MODIFIER_KEYS, Engine.META_MODIFIER_KEYS);
   const ids = MetaData.SHOP_ITEMS.map(i => i.id);
@@ -1928,7 +1932,7 @@ test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机
 
   // 存档 v4 往返逐位一致（含非零新字段与 5 条暂存）
   const loaded = Engine.loadGame(JSON.stringify(game.exportSave()));
-  assert.equal(game.exportSave().v, 4);
+  assert.equal(game.exportSave().v, 5);
   assert.equal(loaded.toJSON(), game.toJSON());
   assert.equal(loaded.state.boonStash.length, 5);
   assert.equal(loaded.state.boonStashMax, 5);
@@ -1981,7 +1985,7 @@ test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机
   assert.equal(old3.state.boonRerollBonus, 0);
   assert.equal(old3.state.qiGainMult, 0);
   for (const k of Engine.META_MODIFIER_KEYS) assert.equal(old3.state.metaModifiers[k], 0);
-  assert.equal(old3.exportSave().v, 4);
+  assert.equal(old3.exportSave().v, 5);
   old3.tick();
 
   // 灵气结算：胜局与负局均乘 (1 + qiGainMult)，首通 +25 不乘
@@ -2008,4 +2012,754 @@ test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机
   assert.equal(lossRes.qi, Math.round(45 * 0.35 * 1.24));
   assert.equal(lossRes.qi, 20);
   assert.ok(Math.abs(lossRes.breakdown.qiGainMult - 0.24) < 1e-9);
+});
+
+// ==== §5.8B 两界（B1 天庭九重天 / B2 地府十殿）====
+
+function infectAllRegions(state) {
+  for (const r of state.regions) {
+    if (!r.infectedEver) {
+      const c = Math.min(100, r.S);
+      r.S -= c; r.I += c; r.infectedEver = true;
+    }
+  }
+  state.totalInfectedEver = 1e4;
+}
+
+function realmGame(realm, opts = {}) {
+  const game = Engine.createGame({ seed: opts.seed || 20261224, difficulty: opts.difficulty || 'normal', meta: opts.meta });
+  game.start('qinglan');
+  infectAllRegions(game.state);
+  game.state.day = 300;
+  game.state.phase = 'choice';
+  assert.equal(game.chooseRealm(realm), true);
+  return game;
+}
+
+function setComp(comp, S, I, R = 0, D = 0) { comp.S = S; comp.I = I; comp.R = R; comp.D = D; }
+
+function setI(comp, I) {
+  const pop = comp.S + comp.I + comp.R + comp.D;
+  comp.S = pop - I; comp.I = I; comp.R = 0; comp.D = 0;
+}
+
+function realmRemoveRate(game) {
+  const rules = Engine.REALM_RULES;
+  const mods = game.getModifiers();
+  const attrs = game.state.attributes;
+  const gamma = Engine.constants.BASE_RECOVERY * rules.gammaMult * Math.max(0.15, 1 + mods.recoveryMult);
+  const alpha = Engine.constants.BASE_DEATH * Math.max(0, attrs.lethality) * rules.alphaMult * Math.max(0, 1 + mods.deathMult);
+  return gamma + alpha;
+}
+
+test('§5.8B B1：天庭九重天初始化（16 宫 / 97,001 仙神 / 9 重天系数）、守恒与确定性', () => {
+  assert.equal(Data.HEAVEN_LAYERS.length, 9);
+  assert.equal(Data.HEAVEN_PALACES.length, 16);
+  assert.equal(Data.HEAVEN_ROUTES.length, 22);
+  assert.deepEqual(Data.HEAVEN_LAYERS.map(l => l.suscept), [0.22, 0.29, 0.36, 0.44, 0.53, 0.63, 0.74, 0.86, 1.00]);
+  const sum = { zhen: 0, jin: 0, daluo: 0 };
+  for (const p of Data.HEAVEN_PALACES) { sum.zhen += p.zhen; sum.jin += p.jin; sum.daluo += p.daluo; }
+  assert.equal(sum.zhen, 93000);
+  assert.equal(sum.jin, 4000);
+  assert.equal(sum.daluo, 1);
+  assert.equal(sum.zhen + sum.jin + sum.daluo, 97001);
+  assert.equal(Engine.REALM_RULES.heaven.layers.length, 9);
+  assert.equal(Engine.ENDINGS.heaven_win.status, 'won');
+  assert.equal(Engine.ENDINGS.heaven_purge.status, 'lost');
+  assert.equal(Engine.ENDINGS.underworld_win.status, 'won');
+  assert.equal(Engine.ENDINGS.underworld_awaken.status, 'lost');
+
+  const game = realmGame('heaven');
+  const info0 = game.getRealmInfo();
+  assert.equal(info0.realm, 'heaven');
+  assert.equal(info0.totalPop, 97001);
+  assert.equal(info0.classes.zhen.pop, 93000);
+  assert.equal(info0.classes.jin.pop, 4000);
+  assert.equal(info0.classes.daluo.pop, 1);
+  assert.equal(game.state.heaven.palaces.jieyin.zhen.I, Engine.constants.START_INFECTED, '接引云台种下 10 例真仙');
+  assert.equal(game.state.heaven.palaces.daluo.daluo.S, 1, '大罗未动摇不染');
+  assert.equal(info0.daosway, false);
+  assert.equal(info0.purge, 0);
+  assert.equal(info0.strikeTimer, 12);
+
+  const regionsBefore = JSON.stringify(game.state.regions);
+  const cultBefore = JSON.stringify(game.state.cultivators);
+  let ran = 0;
+  for (let i = 0; i < 150; i++) {
+    game.tick();
+    ran++;
+    if (game.state.status !== 'playing') break;
+    for (const b of Data.HEAVEN_PALACES) {
+      for (const cls of ['zhen', 'jin', 'daluo']) {
+        const c = game.state.heaven.palaces[b.id][cls];
+        for (const k of ['S', 'I', 'R', 'D']) {
+          assert.ok(Number.isFinite(c[k]) && c[k] >= 0, `${b.name}.${cls}.${k} 非法`);
+        }
+        assert.ok(Math.abs(c.S + c.I + c.R + c.D - (b[cls] || 0)) < 1e-4, `${b.name}.${cls} 人口漂移`);
+      }
+    }
+  }
+  assert.equal(game.state.heaven.day, ran);
+  assert.equal(JSON.stringify(game.state.regions), regionsBefore, '两界期间人界地区数据不变');
+  assert.equal(JSON.stringify(game.state.cultivators), cultBefore, '两界期间修士冻结');
+
+  // 确定性：同种子同操作逐位一致
+  const a = realmGame('heaven', { seed: 77 });
+  const b = realmGame('heaven', { seed: 77 });
+  for (let i = 0; i < 60; i++) { a.tick(); b.tick(); }
+  assert.equal(a.toJSON(), b.toJSON());
+
+  // v4 旧档已入天庭：按新结构初始化
+  const raw = game.exportSave();
+  raw.v = 4;
+  delete raw.state.heaven;
+  delete raw.state.underworld;
+  const loaded = Engine.loadGame(raw);
+  assert.equal(loaded.state.phase, 'heaven');
+  assert.equal(loaded.state.heaven.day, 0);
+  assert.equal(loaded.getRealmInfo().totalPop, 97001);
+  assert.equal(loaded.exportSave().v, 5);
+});
+
+test('§5.8B B1：天门锁重（10% 开 / 3% 重封）、香火断绝与周天净世', () => {
+  // 天门锁重
+  const g = realmGame('heaven');
+  setI(g.state.heaven.palaces.yaochi.zhen, 3000); // 第三重天 3000/9000 = 33%
+  g.tick();
+  assert.equal(g.state.heaven.gates[1], true, '较低重天感染率 ≥10% 开往上一重天的天门');
+  assert.equal(g.state.heaven.gates[0], false);
+  assert.ok(g.state.news.some(n => n.text.includes('天门开启')));
+  setI(g.state.heaven.palaces.yaochi.zhen, 0);
+  setI(g.state.heaven.palaces.pantao.zhen, 0);
+  g.tick();
+  assert.equal(g.state.heaven.gates[1], false, '染疫率 <3% 天门重封');
+  // 5% 区间已开不关；<3% 重封
+  const h = realmGame('heaven');
+  h.state.heaven.gates[1] = true;
+  setI(h.state.heaven.palaces.yaochi.zhen, 450); // 5%
+  h.tick();
+  assert.equal(h.state.heaven.gates[1], true, '5% 不低于 3% 不重封');
+  setI(h.state.heaven.palaces.yaochi.zhen, 180); // 2%
+  setI(h.state.heaven.palaces.pantao.zhen, 0);
+  h.tick();
+  assert.equal(h.state.heaven.gates[1], false, '2% < 3% 重封');
+
+  // 香火断绝：每 45 天易感 ×1.06（上限 ×1.5）、净世 ×0.95（下限 0.5）
+  const inc1 = realmGame('heaven');
+  inc1.state.heaven.day = 44;
+  inc1.tick();
+  const i1 = inc1.getRealmInfo();
+  assert.equal(i1.incenseCount, 1);
+  assert.ok(Math.abs(i1.incenseSuscept - 1.06) < 1e-12);
+  assert.ok(Math.abs(i1.incensePurge - 0.95) < 1e-12);
+  assert.equal(i1.incenseNext, 45);
+  const inc2 = realmGame('heaven');
+  inc2.state.heaven.day = 89;
+  inc2.tick();
+  const i2 = inc2.getRealmInfo();
+  assert.equal(i2.incenseCount, 2);
+  assert.ok(Math.abs(i2.incenseSuscept - 1.06 * 1.06) < 1e-12);
+  assert.ok(Math.abs(i2.incensePurge - 0.95 * 0.95) < 1e-12);
+  const incCap = realmGame('heaven');
+  incCap.state.heaven.day = 45 * 40;
+  incCap.tick();
+  const iCap = incCap.getRealmInfo();
+  assert.equal(iCap.incenseCount, 40);
+  assert.equal(iCap.incenseSuscept, 1.5, '易感加成上限 ×1.5');
+  assert.equal(iCap.incensePurge, 0.5, '净世速率下限 0.5');
+
+  // 周天净世：基准 100/300 天（normal 1.0），未动摇额外 +20%
+  const delta = 100 / 300 * 1.2;
+  const p = realmGame('heaven');
+  p.tick();
+  const pi = p.getRealmInfo();
+  assert.ok(Math.abs(pi.purge - delta) < 1e-9, '首日净世进度 ' + pi.purge);
+  assert.ok(Math.abs(pi.purgeRate - delta) < 1e-9);
+  // 阵眼宫感染率 ≥20% 速率 −12%/宫
+  const eye = realmGame('heaven');
+  setI(eye.state.heaven.palaces.doushuai.zhen, 3000); // 兜率宫 3000/6000 = 50%
+  eye.tick();
+  const ei = eye.getRealmInfo();
+  assert.equal(ei.eyeHot, 1);
+  assert.ok(Math.abs(ei.purgeRate - delta * 0.88) < 1e-9);
+  // 四阵眼全热 −48%
+  const eye4 = realmGame('heaven');
+  for (const id of ['doushuai', 'danfang', 'doubu', 'ziwei']) {
+    setI(eye4.state.heaven.palaces[id].zhen, Math.floor(Data.HEAVEN_BY_ID[id].zhen * 0.5));
+  }
+  eye4.tick();
+  const e4 = eye4.getRealmInfo();
+  assert.equal(e4.eyeHot, 4);
+  assert.ok(Math.abs(e4.purgeRate - delta * 0.52) < 1e-9);
+  // 难度乘区：easy 0.80 / hard 1.25
+  const easy = realmGame('heaven', { difficulty: 'easy' });
+  easy.tick();
+  assert.ok(Math.abs(easy.getRealmInfo().purgeRate - delta * 0.8) < 1e-9);
+  const hard = realmGame('heaven', { difficulty: 'hard' });
+  hard.tick();
+  assert.ok(Math.abs(hard.getRealmInfo().purgeRate - delta * 1.25) < 1e-9);
+
+  // 净世 100% → 败「周天荡疫」
+  const lose = realmGame('heaven');
+  lose.state.heaven.purge = 99.95;
+  lose.tick();
+  assert.equal(lose.state.status, 'lost');
+  assert.equal(lose.state.ending, 'heaven_purge');
+  assert.equal(lose.state.heaven.purge, 100);
+  assert.ok(lose.state.news.some(n => n.kind === 'ending' && n.text.includes('周天荡疫')));
+  const frozen = lose.state.day;
+  lose.tick();
+  assert.equal(lose.state.day, frozen, '终局后不再推进');
+  const rtLose = Engine.loadGame(JSON.stringify(lose.exportSave()));
+  assert.equal(rtLose.state.ending, 'heaven_purge');
+  assert.equal(rtLose.state.status, 'lost');
+});
+
+test('§5.8B B1：大道镇压（大罗锁疫 / 全庭 ×0.85）→ 大道动摇 → 大罗染劫', () => {
+  // 未动摇：大罗不染，且镇压使感染力 ×0.85
+  const lock = realmGame('heaven');
+  setI(lock.state.heaven.palaces.lingxiao.zhen, 3000);
+  for (let i = 0; i < 20; i++) lock.tick();
+  assert.equal(lock.state.heaven.daosway, false);
+  assert.equal(lock.state.heaven.daluoEver, false);
+  assert.deepEqual({ ...lock.state.heaven.palaces.daluo.daluo }, { S: 1, I: 0, R: 0, D: 0 }, '未动摇大罗免疫');
+  assert.ok(Math.abs(lock.getRealmInfo().pressure - Engine.REALM_RULES.heaven.pressureLocked) < 1e-12);
+
+  const setA = realmGame('heaven', { seed: 9 });
+  const setB = realmGame('heaven', { seed: 9 });
+  setI(setA.state.heaven.palaces.lingxiao.zhen, 300);
+  setI(setB.state.heaven.palaces.lingxiao.zhen, 300);
+  setB.state.heaven.daosway = true;
+  setB.state.heaven.gates[0] = true;
+  const SA = setA.state.heaven.palaces.lingxiao.zhen.S;
+  const SB = setB.state.heaven.palaces.lingxiao.zhen.S;
+  setA.tick(); setB.tick();
+  const dA = SA - setA.state.heaven.palaces.lingxiao.zhen.S;
+  const dB = SB - setB.state.heaven.palaces.lingxiao.zhen.S;
+  assert.ok(dA > 0 && dB > 0);
+  assert.ok(Math.abs(dB / dA - 1 / 0.85) < 1e-9, '动摇前后感染力比 1 / 0.85：' + dB / dA);
+
+  // 15 宫曾染且全庭 ≥40% → 动摇 → 大罗可染
+  const win = realmGame('heaven');
+  win.state.attributes.infectivity = 5;
+  for (const b of Data.HEAVEN_PALACES) {
+    if (b.layer < 2) continue;
+    const p = win.state.heaven.palaces[b.id];
+    if (b.zhen) setI(p.zhen, Math.floor(b.zhen * 0.5));
+    if (b.jin) setI(p.jin, Math.floor(b.jin * 0.5));
+  }
+  win.tick();
+  assert.equal(win.state.heaven.daosway, true, '15 宫曾染且感染率 ≥40% → 大道动摇');
+  assert.equal(win.state.heaven.gates[0], true, '一重天云桥开启');
+  assert.ok(Math.abs(win.getRealmInfo().pressure - 1) < 1e-12);
+  assert.ok(win.state.news.some(n => n.text.includes('大道动摇')));
+  let guard = 0;
+  while (win.state.status === 'playing' && guard++ < 600) win.tick();
+  assert.equal(win.state.status, 'won');
+  assert.equal(win.state.ending, 'heaven_win');
+  assert.equal(win.state.heaven.daluoEver, true);
+  assert.equal(win.state.heaven.palaces.daluo.daluo.S, 0);
+  assert.ok(win.state.news.some(n => n.kind === 'ending' && n.text.includes('大罗染劫')));
+  const rt = Engine.loadGame(JSON.stringify(win.exportSave()));
+  assert.equal(rt.state.status, 'won');
+  assert.equal(rt.state.ending, 'heaven_win');
+  assert.equal(rt.state.heaven.daluoEver, true);
+  const endDay = rt.state.day;
+  rt.tick();
+  assert.equal(rt.state.day, endDay, '终局后不推进');
+});
+
+test('§5.8B B1：天雷诛邪——间隔（easy 15 / normal 12 / hard 9）、减疫 20%、6 日 ×0.7 与雷部+雷池削弱', () => {
+  assert.deepEqual(Engine.REALM_RULES.strikeInterval, { easy: 15, normal: 12, hard: 9 });
+  assert.equal(realmGame('heaven', { difficulty: 'easy' }).state.heaven.strikeTimer, 15);
+  assert.equal(realmGame('heaven', { difficulty: 'normal' }).state.heaven.strikeTimer, 12);
+  assert.equal(realmGame('heaven', { difficulty: 'hard' }).state.heaven.strikeTimer, 9);
+
+  const g = realmGame('heaven');
+  g.state.attributes.infectivity = 0;
+  setI(g.state.heaven.palaces.leibu.zhen, 5000);
+  g.state.heaven.strikeTimer = 1;
+  const removeRate = realmRemoveRate(g);
+  g.tick();
+  assert.equal(g.state.heaven.strikeCount, 1);
+  assert.equal(g.state.heaven.thunder.layer, 7);
+  assert.equal(g.state.heaven.thunder.daysLeft, 5, '6 日首日结算余 5 日');
+  assert.equal(g.state.heaven.strikeTimer, 12);
+  const expectedI = 5000 * 0.8 * (1 - removeRate);
+  assert.ok(Math.abs(g.state.heaven.palaces.leibu.zhen.I - expectedI) < 1e-6, '锁定最高感染率重天减疫 20%');
+  assert.ok(g.state.news.some(n => n.text.includes('天雷锁定第7重天')));
+  for (let i = 0; i < 5; i++) g.tick();
+  assert.equal(g.state.heaven.thunder.daysLeft, 0, '6 日期满解禁');
+
+  // 抑制：6 日内该重天感染力 ×0.7
+  const a = realmGame('heaven', { seed: 31 });
+  const b = realmGame('heaven', { seed: 31 });
+  for (const gm of [a, b]) { setI(gm.state.heaven.palaces.leibu.zhen, 200); gm.state.heaven.strikeTimer = 50; }
+  a.state.heaven.thunder = { layer: 7, daysLeft: 3 };
+  b.state.heaven.thunder = { layer: 7, daysLeft: 0 };
+  const sA = a.state.heaven.palaces.leibu.zhen.S;
+  const sB = b.state.heaven.palaces.leibu.zhen.S;
+  a.tick(); b.tick();
+  const nA = sA - a.state.heaven.palaces.leibu.zhen.S;
+  const nB = sB - b.state.heaven.palaces.leibu.zhen.S;
+  assert.ok(nA > 0 && nB > 0);
+  assert.ok(Math.abs(nA / nB - 0.7) < 1e-9, '雷罚 6 日内感染力 ×0.7：' + nA / nB);
+  assert.equal(a.state.heaven.thunder.daysLeft, 2);
+
+  // 雷部 + 雷池均曾染疫 → 间隔 ×2、减疫减半
+  const w = realmGame('heaven');
+  w.state.attributes.infectivity = 0;
+  setI(w.state.heaven.palaces.leibu.zhen, 5000);
+  setComp(w.state.heaven.palaces.leichi.zhen, 6819.999, 0.001);
+  w.state.heaven.strikeTimer = 1;
+  const rrW = realmRemoveRate(w);
+  w.tick();
+  assert.equal(w.state.heaven.strikeCount, 1);
+  assert.equal(w.state.heaven.thunder.layer, 7);
+  assert.equal(w.state.heaven.strikeTimer, 24, '雷部+雷池均曾染疫 → 间隔 ×2');
+  const expectedW = 5000 * 0.9 * (1 - rrW);
+  assert.ok(Math.abs(w.state.heaven.palaces.leibu.zhen.I - expectedW) < 1e-4, '减疫减半为 10%');
+  const rt = Engine.loadGame(JSON.stringify(w.exportSave()));
+  assert.equal(rt.state.heaven.thunder.layer, 7);
+  assert.equal(rt.state.heaven.thunder.daysLeft, 5);
+  assert.equal(rt.state.heaven.strikeCount, 1);
+});
+
+test('§5.8B B2：地府十殿初始化（18 节点 / 101,760 鬼众 / 十殿阎王）、守恒与确定性', () => {
+  assert.equal(Data.UNDERWORLD_NODES.length, 18);
+  assert.equal(Data.UNDERWORLD_ROUTES.length, 20);
+  const sum = { yanwang: 0, panguan: 0, yinchai: 0, guizu: 0, dizang: 0 };
+  for (const n of Data.UNDERWORLD_NODES) {
+    for (const k of Object.keys(sum)) sum[k] += n[k] || 0;
+  }
+  assert.deepEqual(sum, { yanwang: 10, panguan: 600, yinchai: 3150, guizu: 98000, dizang: 1 });
+  assert.equal(sum.yanwang + sum.panguan + sum.yinchai + sum.guizu, 101760);
+
+  const game = realmGame('underworld');
+  const info = game.getRealmInfo();
+  assert.equal(info.realm, 'underworld');
+  assert.equal(info.totalPop, 101760, '可染疫鬼众 101,760（地藏王不染疫）');
+  assert.equal(info.classes.yanwang.pop, 10);
+  assert.equal(info.classes.dizang.pop, 1);
+  assert.equal(info.classes.dizang.awake, false);
+  assert.equal(info.yanwangEverCount, 0);
+  assert.equal(info.zhenhunCount, 10);
+  assert.equal(game.state.underworld.nodes.guimen.guizu.I, Engine.constants.START_INFECTED, '鬼门关种下 10 例鬼卒');
+  assert.equal(info.nodes.length, 18);
+  assert.equal(info.halls.length, 10);
+  assert.deepEqual(info.halls.map(h => h.king), ['秦广王', '楚江王', '宋帝王', '五官王', '阎罗王', '卞城王', '泰山王', '都市王', '平等王', '转轮王']);
+  assert.equal(info.strikeTimer, 12);
+  assert.equal(info.lotus, 0);
+
+  const regionsBefore = JSON.stringify(game.state.regions);
+  const cultBefore = JSON.stringify(game.state.cultivators);
+  let ran = 0;
+  for (let i = 0; i < 150; i++) {
+    game.tick();
+    ran++;
+    if (game.state.status !== 'playing') break;
+    for (const b of Data.UNDERWORLD_NODES) {
+      for (const cls of ['yanwang', 'panguan', 'yinchai', 'guizu']) {
+        const c = game.state.underworld.nodes[b.id][cls];
+        for (const k of ['S', 'I', 'R', 'D']) assert.ok(Number.isFinite(c[k]) && c[k] >= 0, `${b.name}.${cls}.${k} 非法`);
+        assert.ok(Math.abs(c.S + c.I + c.R + c.D - (b[cls] || 0)) < 1e-4, `${b.name}.${cls} 人口漂移`);
+      }
+    }
+  }
+  assert.equal(game.state.underworld.day, ran);
+  assert.equal(JSON.stringify(game.state.regions), regionsBefore, '两界期间人界地区数据不变');
+  assert.equal(JSON.stringify(game.state.cultivators), cultBefore, '两界期间修士冻结');
+
+  const a = realmGame('underworld', { seed: 88 });
+  const b = realmGame('underworld', { seed: 88 });
+  for (let i = 0; i < 60; i++) { a.tick(); b.tick(); }
+  assert.equal(a.toJSON(), b.toJSON());
+});
+
+test('§5.8B B2：殿门链（10% 开 / 3% 重封）、后门、十殿镇魂与莲花池', () => {
+  // 殿门：一殿感染率 ≥10% 开二殿门，<3% 重封，5% 区间不重封
+  const g = realmGame('underworld');
+  setI(g.state.underworld.nodes.h1.guizu, 2000); // 一殿 2000/8331 = 24%
+  g.tick();
+  assert.equal(g.state.underworld.doors[0], true, '一殿 ≥10% → 开二殿门');
+  assert.equal(g.state.underworld.doors[1], false);
+  assert.ok(g.state.news.some(n => n.text.includes('殿门开启')));
+  setI(g.state.underworld.nodes.h1.guizu, 0);
+  g.tick();
+  assert.equal(g.state.underworld.doors[0], false, '一殿 <3% → 殿门重封');
+  const h = realmGame('underworld');
+  h.state.underworld.doors[0] = true;
+  setI(h.state.underworld.nodes.h1.guizu, 416); // 5%
+  h.tick();
+  assert.equal(h.state.underworld.doors[0], true, '5% 不重封');
+  setI(h.state.underworld.nodes.h1.guizu, 166); // 2%
+  h.tick();
+  assert.equal(h.state.underworld.doors[0], false, '2% < 3% 重封');
+
+  // 后门：九殿曾染疫后开启，不绕过殿链
+  const b = realmGame('underworld');
+  assert.equal(b.state.underworld.backdoor, false);
+  setI(b.state.underworld.nodes.h9.guizu, 10); // 九殿 10/5251 = 0.19%
+  b.tick();
+  assert.equal(b.state.underworld.backdoor, true, '九殿曾染疫 → 后门通轮回台');
+  assert.equal(b.state.underworld.doors[8], false, '染率不足不绕开殿链');
+
+  // 十殿镇魂：未染疫阎王数 n → 全府感染力 0.98^n、莲花池速率 ×(1+0.02n)
+  const z = realmGame('underworld');
+  let zi = z.getRealmInfo();
+  assert.equal(zi.zhenhunCount, 10);
+  assert.ok(Math.abs(zi.zhenhunForce - Math.pow(0.98, 10)) < 1e-12);
+  assert.ok(Math.abs(zi.zhenhunLotus - (1 + 0.02 * 10)) < 1e-12);
+  z.state.underworld.yanwangEver[0] = true;
+  setComp(z.state.underworld.nodes.h1.yanwang, 0, 0, 1, 0);
+  zi = z.getRealmInfo();
+  assert.equal(zi.zhenhunCount, 9);
+  assert.equal(zi.yanwangEverCount, 1);
+  assert.ok(Math.abs(zi.zhenhunForce - Math.pow(0.98, 9)) < 1e-12);
+  assert.ok(Math.abs(zi.zhenhunLotus - (1 + 0.02 * 9)) < 1e-12);
+
+  // 莲花池：基准 100/300 天 × 镇魂加成（normal）
+  const baseRate = 100 / 300 * 1.2;
+  const l = realmGame('underworld');
+  l.state.attributes.infectivity = 0;
+  l.tick();
+  const li = l.getRealmInfo();
+  assert.ok(Math.abs(li.lotus - baseRate) < 1e-9, '莲花池首日进度 ' + li.lotus);
+  assert.ok(Math.abs(li.lotusRate - baseRate) < 1e-9);
+  // 3 殿 ≥20% → −12%；6 殿 → 上限 −48%
+  const l3 = realmGame('underworld');
+  l3.state.attributes.infectivity = 0;
+  for (const id of ['h1', 'h2', 'h3']) setI(l3.state.underworld.nodes[id].guizu, Math.floor(Data.UNDERWORLD_BY_ID[id].guizu * 0.5));
+  l3.tick();
+  const l3i = l3.getRealmInfo();
+  assert.equal(l3i.hotHalls, 3);
+  assert.equal(l3i.lotusBlocks, 1);
+  assert.ok(Math.abs(l3i.lotusRate - baseRate * 0.88) < 1e-9, '3 殿受阻 −12%：' + l3i.lotusRate);
+  const l6 = realmGame('underworld');
+  l6.state.attributes.infectivity = 0;
+  for (const id of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) setI(l6.state.underworld.nodes[id].guizu, Math.floor(Data.UNDERWORLD_BY_ID[id].guizu * 0.5));
+  l6.tick();
+  const l6i = l6.getRealmInfo();
+  assert.equal(l6i.hotHalls, 6);
+  assert.equal(l6i.lotusBlocks, 4);
+  assert.ok(Math.abs(l6i.lotusRate - baseRate * 0.52) < 1e-9, '6 殿受阻达上限 −48%：' + l6i.lotusRate);
+  // 难度乘区 easy 0.80 / hard 1.25；缉疫间隔 easy 15 / normal 12 / hard 9
+  const lEasy = realmGame('underworld', { difficulty: 'easy' });
+  lEasy.state.attributes.infectivity = 0;
+  lEasy.tick();
+  assert.ok(Math.abs(lEasy.getRealmInfo().lotusRate - baseRate * 0.8) < 1e-9);
+  assert.equal(realmGame('underworld', { difficulty: 'easy' }).state.underworld.strikeTimer, 15);
+  assert.equal(realmGame('underworld', { difficulty: 'normal' }).state.underworld.strikeTimer, 12);
+  assert.equal(realmGame('underworld', { difficulty: 'hard' }).state.underworld.strikeTimer, 9);
+  const lHard = realmGame('underworld', { difficulty: 'hard' });
+  lHard.state.attributes.infectivity = 0;
+  lHard.tick();
+  assert.ok(Math.abs(lHard.getRealmInfo().lotusRate - baseRate * 1.25) < 1e-9);
+
+  // 莲花池 100% → 败「地藏苏醒」
+  const awake = realmGame('underworld');
+  awake.state.underworld.lotus = 99.9;
+  awake.tick();
+  assert.equal(awake.state.status, 'lost');
+  assert.equal(awake.state.ending, 'underworld_awaken');
+  assert.equal(awake.state.underworld.lotus, 100);
+  assert.ok(awake.state.news.some(n => n.kind === 'ending' && n.text.includes('地藏苏醒')));
+  assert.equal(awake.getRealmInfo().classes.dizang.awake, true);
+  const rt = Engine.loadGame(JSON.stringify(awake.exportSave()));
+  assert.equal(rt.state.ending, 'underworld_awaken');
+  assert.equal(rt.state.status, 'lost');
+});
+
+test('§5.8B B2：阴差缉疫、轮回失序、阎王染疫与十殿蒙疫', () => {
+  // 阴差缉疫：间隔 12、减疫 20%、6 日 ×0.7
+  const g = realmGame('underworld');
+  g.state.attributes.infectivity = 0;
+  setI(g.state.underworld.nodes.guimen.guizu, 5000);
+  g.state.underworld.strikeTimer = 1;
+  const rr = realmRemoveRate(g);
+  g.tick();
+  assert.equal(g.state.underworld.strikeCount, 1);
+  assert.equal(g.state.underworld.strike.node, 'guimen');
+  assert.equal(g.state.underworld.strike.daysLeft, 5);
+  assert.equal(g.state.underworld.strikeTimer, 12);
+  const expI = 5000 * 0.8 * (1 - rr);
+  assert.ok(Math.abs(g.state.underworld.nodes.guimen.guizu.I - expI) < 1e-6, '缉疫减 20%');
+  assert.ok(g.state.news.some(n => n.text.includes('阴差缉疫')));
+  for (let i = 0; i < 5; i++) g.tick();
+  assert.equal(g.state.underworld.strike.daysLeft, 0);
+
+  // 抑制：6 日内该节点感染力 ×0.7
+  const a = realmGame('underworld', { seed: 32 });
+  const b = realmGame('underworld', { seed: 32 });
+  for (const gm of [a, b]) { setI(gm.state.underworld.nodes.guimen.guizu, 200); gm.state.underworld.strikeTimer = 50; }
+  a.state.underworld.strike = { node: 'guimen', daysLeft: 3 };
+  b.state.underworld.strike = { node: 'guimen', daysLeft: 0 };
+  const sA = a.state.underworld.nodes.guimen.guizu.S;
+  const sB = b.state.underworld.nodes.guimen.guizu.S;
+  a.tick(); b.tick();
+  const nA = sA - a.state.underworld.nodes.guimen.guizu.S;
+  const nB = sB - b.state.underworld.nodes.guimen.guizu.S;
+  assert.ok(nA > 0 && nB > 0);
+  assert.ok(Math.abs(nA / nB - 0.7) < 1e-9, '缉疫 6 日内感染力 ×0.7：' + nA / nB);
+
+  // 一殿 + 十殿均曾染 → 间隔 ×2、减疫 10%
+  const w = realmGame('underworld');
+  w.state.attributes.infectivity = 0;
+  for (const idx of [0, 9]) {
+    w.state.underworld.yanwangEver[idx] = true;
+    setComp(w.state.underworld.nodes['h' + (idx + 1)].yanwang, 0, 0, 1, 0);
+  }
+  setI(w.state.underworld.nodes.guimen.guizu, 5000);
+  w.state.underworld.strikeTimer = 1;
+  const rrW = realmRemoveRate(w);
+  w.tick();
+  assert.equal(w.state.underworld.strikeTimer, 24, '一殿+十殿曾染 → 缉疫间隔 ×2');
+  const expW = 5000 * 0.9 * (1 - rrW);
+  assert.ok(Math.abs(w.state.underworld.nodes.guimen.guizu.I - expW) < 1e-6, '缉疫减半 10%');
+
+  // 轮回失序：轮回台 ≥20% → 全府已愈按 0.5%/日回流易感（阎王不回流）
+  const ro = realmGame('underworld');
+  ro.state.attributes.infectivity = 0;
+  setI(ro.state.underworld.nodes.lunhui.guizu, 1500); // 1500/5200 = 28.8%
+  setComp(ro.state.underworld.nodes.naihe.guizu, 4000, 0, 1000, 0);
+  ro.state.underworld.yanwangEver[0] = true;
+  setComp(ro.state.underworld.nodes.h1.yanwang, 0, 0, 1, 0);
+  ro.tick();
+  assert.equal(ro.state.underworld.reorder, true);
+  const naihe = ro.state.underworld.nodes.naihe.guizu;
+  assert.ok(Math.abs(naihe.R - 995) < 1e-9, '0.5%/日 R→S：' + naihe.R);
+  assert.ok(Math.abs(naihe.S - 4005) < 1e-9);
+  assert.ok(Math.abs(naihe.S + naihe.R - 5000) < 1e-9, '回流守恒');
+  assert.deepEqual({ ...ro.state.underworld.nodes.h1.yanwang }, { S: 0, I: 0, R: 1, D: 0 }, '阎王不参与回流');
+  assert.ok(ro.state.news.some(n => n.text.includes('轮回失序')));
+  setI(ro.state.underworld.nodes.lunhui.guizu, 0);
+  ro.tick();
+  assert.equal(ro.state.underworld.reorder, false);
+  assert.ok(Math.abs(ro.state.underworld.nodes.naihe.guizu.R - 995) < 1e-9, '未失序不回流');
+
+  // 阎王染疫：伯努利判定，存活状态保持 0/1 整数
+  const k = realmGame('underworld');
+  k.state.attributes.infectivity = 10;
+  setI(k.state.underworld.nodes.h1.guizu, 2000);
+  k.state.underworld.strikeTimer = 100;
+  let kGuard = 0;
+  while (!k.state.underworld.yanwangEver[0] && kGuard++ < 120) k.tick();
+  assert.equal(k.state.underworld.yanwangEver[0], true, '阎王应被感染');
+  assert.ok(k.state.news.some(n => n.text.includes('秦广王')));
+  const king = k.state.underworld.nodes.h1.yanwang;
+  assert.equal(king.S, 0);
+  assert.equal(king.I + king.R + king.D, 1, '阎王仓室保持整数与守恒');
+  for (let i = 0; i < 20; i++) {
+    k.tick();
+    const kk = k.state.underworld.nodes.h1.yanwang;
+    assert.ok(kk.I === 0 || kk.I === 1);
+    assert.ok(kk.R === 0 || kk.R === 1);
+    assert.ok(kk.D === 0 || kk.D === 1);
+    assert.equal(kk.I + kk.R + kk.D, 1);
+  }
+
+  // 十殿阎王全部曾染 → 胜「十殿蒙疫」
+  const win = realmGame('underworld');
+  win.state.attributes.infectivity = 0;
+  for (let i = 0; i < 10; i++) {
+    win.state.underworld.yanwangEver[i] = true;
+    setComp(win.state.underworld.nodes['h' + (i + 1)].yanwang, 0, 1, 0, 0);
+  }
+  win.state.underworld.lotus = 0;
+  win.tick();
+  assert.equal(win.state.status, 'won');
+  assert.equal(win.state.ending, 'underworld_win');
+  assert.ok(win.state.news.some(n => n.kind === 'ending' && n.text.includes('十殿蒙疫')));
+  assert.equal(win.getRealmInfo().yanwangEverCount, 10);
+  const rt = Engine.loadGame(JSON.stringify(win.exportSave()));
+  assert.equal(rt.state.status, 'won');
+  assert.equal(rt.state.ending, 'underworld_win');
+  const wEnd = rt.state.day;
+  rt.tick();
+  assert.equal(rt.state.day, wEnd, '终局后不推进');
+});
+
+test('§5.8B：两界存档 v5 往返、v4 旧档初始化与坏档拒绝', () => {
+  // 天庭往返
+  const h = realmGame('heaven');
+  for (let i = 0; i < 30; i++) h.tick();
+  const hSave = JSON.parse(JSON.stringify(h.exportSave()));
+  assert.equal(hSave.v, 5);
+  const hLoaded = Engine.loadGame(hSave);
+  assert.equal(hLoaded.toJSON(), h.toJSON(), '天庭存档往返逐位一致');
+  h.tick(); hLoaded.tick();
+  assert.equal(hLoaded.toJSON(), h.toJSON(), '读档后继续演化一致');
+
+  // 地府往返
+  const u = realmGame('underworld');
+  for (let i = 0; i < 30; i++) u.tick();
+  const uSave = JSON.parse(JSON.stringify(u.exportSave()));
+  const uLoaded = Engine.loadGame(uSave);
+  assert.equal(uLoaded.toJSON(), u.toJSON(), '地府存档往返逐位一致');
+  u.tick(); uLoaded.tick();
+  assert.equal(uLoaded.toJSON(), u.toJSON());
+
+  // v4 旧档（无 heaven/underworld 字段）进入两界阶段按新结构初始化
+  const hv4 = JSON.parse(JSON.stringify(h.exportSave()));
+  hv4.v = 4; delete hv4.state.heaven; delete hv4.state.underworld;
+  const hOld = Engine.loadGame(hv4);
+  assert.equal(hOld.state.phase, 'heaven');
+  assert.equal(hOld.state.heaven.day, 0);
+  assert.equal(hOld.getRealmInfo().totalPop, 97001);
+  hOld.tick();
+  assert.equal(hOld.state.heaven.day, 1);
+  const uv4 = JSON.parse(JSON.stringify(u.exportSave()));
+  uv4.v = 4; delete uv4.state.heaven; delete uv4.state.underworld;
+  const uOld = Engine.loadGame(uv4);
+  assert.equal(uOld.state.phase, 'underworld');
+  assert.equal(uOld.state.underworld.day, 0);
+  assert.equal(uOld.getRealmInfo().totalPop, 101760);
+  uOld.tick();
+  assert.equal(uOld.state.underworld.day, 1);
+
+  // 坏档拒绝（天庭）
+  const target = realmGame('heaven', { seed: 5 });
+  const before = target.toJSON();
+  function rejectRealm(mutator, label) {
+    const bad = JSON.parse(JSON.stringify(hSave));
+    mutator(bad);
+    assert.throws(() => target.loadState(bad), /存档/, '应拒绝：' + label);
+    assert.equal(target.toJSON(), before, '拒绝后不应改变当前对局：' + label);
+  }
+  rejectRealm(x => { delete x.state.heaven; return x; }, '天庭阶段缺天庭状态');
+  rejectRealm(x => { x.state.heaven.purge = 150; return x; }, '净世进度越界');
+  rejectRealm(x => { x.state.heaven.gates = x.state.heaven.gates.slice(0, 7); return x; }, '天门数量不符');
+  rejectRealm(x => { x.state.heaven.gates[0] = true; return x; }, '未动摇开启一重天云桥');
+  rejectRealm(x => { x.state.heaven.thunder.daysLeft = 9; return x; }, '天雷余日越界');
+  rejectRealm(x => { x.state.heaven.strikeTimer = 0; return x; }, '天雷倒计时非法');
+  rejectRealm(x => { delete x.state.heaven.palaces.lingxiao; return x; }, '宫阙缺失');
+  rejectRealm(x => { x.state.heaven.palaces.lingxiao.zhen.S += 10; return x; }, '宫阙人口不守恒');
+  rejectRealm(x => { x.state.heaven.daluoEver = true; return x; }, '大罗标记与仓室不一致');
+  rejectRealm(x => { x.state.heaven.day = x.state.day + 1; return x; }, '天庭日数超过总日数');
+  rejectRealm(x => { x.state.underworld = {}; return x; }, '天庭阶段出现地府状态');
+  rejectRealm(x => { x.state.day = 1000 + 2001; return x; }, '两界总日数越界');
+
+  // 坏档拒绝（地府）
+  const uTarget = realmGame('underworld', { seed: 6 });
+  const uBefore = uTarget.toJSON();
+  function rejectUw(mutator, label) {
+    const bad = JSON.parse(JSON.stringify(uSave));
+    mutator(bad);
+    assert.throws(() => uTarget.loadState(bad), /存档/, '应拒绝：' + label);
+    assert.equal(uTarget.toJSON(), uBefore, '拒绝后不应改变当前对局：' + label);
+  }
+  rejectUw(x => { delete x.state.underworld; return x; }, '地府阶段缺地府状态');
+  rejectUw(x => { x.state.underworld.lotus = 101; return x; }, '莲花池进度越界');
+  rejectUw(x => { x.state.underworld.doors = x.state.underworld.doors.slice(0, 8); return x; }, '殿门数量不符');
+  rejectUw(x => { x.state.underworld.yanwangEver = x.state.underworld.yanwangEver.slice(0, 9); return x; }, '阎王标记数量不符');
+  rejectUw(x => { x.state.underworld.strike.node = 'nope'; return x; }, '缉疫节点非法');
+  rejectUw(x => { x.state.underworld.strike.daysLeft = 7; return x; }, '缉疫余日越界');
+  rejectUw(x => { delete x.state.underworld.nodes.guimen; return x; }, '节点缺失');
+  rejectUw(x => { x.state.underworld.nodes.guimen.guizu.S += 1; return x; }, '节点人口不守恒');
+  rejectUw(x => { x.state.underworld.yanwangEver[0] = true; return x; }, '阎王标记与仓室不一致');
+  rejectUw(x => { x.state.heaven = {}; return x; }, '地府阶段出现天庭状态');
+  rejectUw(x => { x.state.underworld.yanwangEver = new Array(10).fill(true); return x; }, '阎王全染标记与胜局不符');
+
+  // 人界阶段携带两界状态被拒
+  const mSave = JSON.parse(JSON.stringify(Engine.createGame({ seed: 2 }).exportSave()));
+  const mTarget = realmGame('heaven', { seed: 7 });
+  const mBefore = mTarget.toJSON();
+  const withHeaven = JSON.parse(JSON.stringify(mSave));
+  withHeaven.state.heaven = JSON.parse(JSON.stringify(hSave.state.heaven));
+  withHeaven.state.underworld = null;
+  assert.throws(() => mTarget.loadState(withHeaven), /存档/, '人界阶段不应带天庭状态');
+  assert.equal(mTarget.toJSON(), mBefore);
+  const withUnder = JSON.parse(JSON.stringify(mSave));
+  withUnder.state.heaven = null;
+  withUnder.state.underworld = JSON.parse(JSON.stringify(uSave.state.underworld));
+  assert.throws(() => mTarget.loadState(withUnder), /存档/, '人界阶段不应带地府状态');
+  assert.equal(mTarget.toJSON(), mBefore);
+});
+
+test('§5.8B：两界终局灵气结算——通关终局且最终灵气整体 ×2（败局与人界不翻倍）', () => {
+  const meta = MetaData.sanitize({ qi: 1000 });
+  MetaData.buy(meta, 'qi_harvest'); MetaData.buy(meta, 'qi_harvest'); MetaData.buy(meta, 'qi_harvest');
+  assert.ok(Math.abs(Engine.createGame({ seed: 1, meta }).state.qiGainMult - 0.24) < 1e-9);
+
+  const W = Engine.QI_SETTLE;
+  const expectedWin = (qiGainMult, day, first) => {
+    let qi = Math.round((W.winBase + 37 * W.winPerRegion + Math.max(0, Engine.constants.MAX_DAYS - day) * W.winDayRate) * 1.0 * (1 + qiGainMult));
+    if (first) qi += W.firstWinBonus;
+    return Math.round(qi * 2);
+  };
+
+  // 天庭胜：大罗染劫
+  const h = realmGame('heaven', { meta });
+  h.state.attributes.infectivity = 0;
+  h.state.heaven.daosway = true;
+  h.state.heaven.gates[0] = true;
+  setComp(h.state.heaven.palaces.daluo.daluo, 0, 1, 0, 0);
+  h.state.heaven.daluoEver = true;
+  h.tick();
+  assert.equal(h.state.status, 'won');
+  assert.equal(h.state.ending, 'heaven_win');
+  const hFirst = h.computeQi({});
+  assert.equal(hFirst.qi, expectedWin(0.24, h.state.endingDay, true), '天庭通关（含首通 +25 与聚灵玉壶后）整体 ×2');
+  assert.equal(hFirst.qi, 426);
+  assert.equal(hFirst.breakdown.realmMult, 2);
+  assert.equal(hFirst.breakdown.realmDouble, true);
+  const hAgain = h.computeQi({ firstWins: { normal: true } });
+  assert.equal(hAgain.qi, expectedWin(0.24, h.state.endingDay, false));
+  assert.equal(hAgain.qi, 376);
+  assert.equal(hAgain.firstWin, false);
+
+  // 天庭败：周天荡疫（不翻倍）
+  const hl = realmGame('heaven', { meta });
+  hl.state.attributes.infectivity = 0;
+  hl.state.heaven.purge = 99.95;
+  hl.tick();
+  assert.equal(hl.state.status, 'lost');
+  assert.equal(hl.state.ending, 'heaven_purge');
+  const hlRes = hl.computeQi({});
+  const lossExpected = Math.round((W.lossBase + 37 * W.lossPerRegion) * W.lossFactor * 1.0 * (1 + 0.24));
+  assert.equal(hlRes.won, false);
+  assert.equal(hlRes.qi, lossExpected, '两界失败按现行失败档结算、不翻倍');
+  assert.equal(hlRes.breakdown.realmMult, 1);
+  assert.equal(hlRes.breakdown.realmDouble, false);
+
+  // 地府胜：十殿蒙疫（×2）
+  const u = realmGame('underworld', { meta });
+  u.state.attributes.infectivity = 0;
+  for (let i = 0; i < 10; i++) {
+    u.state.underworld.yanwangEver[i] = true;
+    setComp(u.state.underworld.nodes['h' + (i + 1)].yanwang, 0, 0, 1, 0);
+  }
+  u.state.underworld.lotus = 0;
+  u.tick();
+  assert.equal(u.state.status, 'won');
+  assert.equal(u.state.ending, 'underworld_win');
+  const uFirst = u.computeQi({});
+  assert.equal(uFirst.qi, expectedWin(0.24, u.state.endingDay, true));
+  assert.equal(uFirst.qi, 426);
+  assert.equal(uFirst.breakdown.realmMult, 2);
+  assert.equal(uFirst.breakdown.realmDouble, true);
+
+  // 地府败：地藏苏醒（不翻倍）
+  const ua = realmGame('underworld', { meta });
+  ua.state.attributes.infectivity = 0;
+  ua.state.underworld.lotus = 99.9;
+  ua.tick();
+  assert.equal(ua.state.ending, 'underworld_awaken');
+  const uaRes = ua.computeQi({});
+  assert.equal(uaRes.qi, lossExpected);
+  assert.equal(uaRes.breakdown.realmMult, 1);
+
+  // 人界结局（purge / mortal_end）不翻倍
+  const rawMortal = Engine.createGame({ seed: 3, difficulty: 'normal', meta }).exportSave();
+  infectAllRegions(rawMortal.state);
+  rawMortal.state.day = 300;
+  rawMortal.state.status = 'won';
+  rawMortal.state.ending = 'purge';
+  rawMortal.state.endingDay = 300;
+  rawMortal.state.qiSettled = false;
+  const mp = Engine.loadGame(rawMortal);
+  const mpRes = mp.computeQi({ firstWins: { normal: true } });
+  assert.equal(mpRes.breakdown.realmMult, 1);
+  assert.equal(mpRes.breakdown.realmDouble, false);
+  assert.equal(mpRes.qi, 188, '人界胜利按原公式结算');
 });

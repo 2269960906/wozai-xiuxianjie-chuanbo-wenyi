@@ -28,9 +28,9 @@
   var AWARENESS_APPROACH = 0.035;       // 每日向目标警觉靠拢的比例
   var CURE_START_AWARENESS = 35;        // 警觉达到该值启动联合解药研究
   var CURE_BASE_RATE = 4.8;            // 解药基础日进度（百分点/天）
-  var SAVE_VERSION = 4;                 // 存档格式版本（v2 含修士、v3 含机缘与灵气结算、v4 含商品扩展快照）
+  var SAVE_VERSION = 5;                 // 存档格式版本（v2 含修士、v3 含机缘、v4 含商品扩展、v5 含天庭九重天与地府十殿）
   var LEGACY_SAVE_VERSION = 1;          // 可兼容载入的最旧存档版本
-  var LEGACY_SAVE_VERSIONS = [1, 2, 3]; // 所有可兼容载入的旧版存档版本
+  var LEGACY_SAVE_VERSIONS = [1, 2, 3, 4]; // 所有可兼容载入的旧版存档版本
 
   // §5.8A2 商品扩展：modifier 类商品可写入的修饰键白名单（与 meta.js 的 MODIFIER_KEYS 一致）
   var META_MODIFIER_KEYS = [
@@ -99,6 +99,48 @@
   var CULTIVATION_ENTRY_P0 = 5.0e-9;
   var CULTIVATION_ENTRY_MAX = 2;   // 每地区每日新增上限
 
+  // §5.8B B1/B2：天庭九重天与地府十殿规则常量（数值经 balance-sim 标定，详见 AGENTS.md §5.8B）
+  var REALM_BETA_MULT = 2.2;            // 两界传播率相对人界基准的倍率
+  var REALM_GAMMA_MULT = 0.55;          // 两界康复率倍率（仙体/鬼体恢复更快）
+  var REALM_ALPHA_MULT = 0.50;          // 两界致死率倍率（致命伤减半）
+  var REALM_NEIGHBOR_CARRY = 0.85;      // 相邻节点感染力折算系数
+  var REALM_SPREAD_DIFF = { easy: 0.85, normal: 1.0, hard: 1.10 };   // 两界传播难度乘区
+  var REALM_PURGE_DIFF = { easy: 0.80, normal: 1.0, hard: 1.25 };    // 两界反制条难度乘区
+  var REALM_STRIKE_INTERVAL = { easy: 15, normal: 12, hard: 9 };     // 天雷/缉疫间隔
+  var REALM_BASE_DAYS = 300;            // 反制条基准天数（normal）
+  var REALM_GATE_OPEN = 0.10;           // 天门/殿门开启阈值
+  var REALM_GATE_CLOSE = 0.03;          // 天门/殿门重封阈值
+  var REALM_STRIKE_REDUCE = 0.20;       // 天雷/缉疫减疫比例
+  var REALM_STRIKE_SUPPRESS = 0.70;     // 天雷/缉疫后感染力抑制
+  var REALM_STRIKE_DAYS = 6;            // 抑制持续天数
+  var REALM_WIN_QI_MULT = { heaven_win: 2, underworld_win: 2 };      // 两界通关最终灵气整体翻倍
+  var REALM_MAX_EXTRA_DAYS = 2000;      // 入两界后总天数上限放宽量（存档校验用）
+  // 天庭九重天
+  var HEAVEN_IMMORTAL_SUSCEPT = { zhen: 0.60, jin: 0.28, daluo: 0.15, daluoLocked: 0 };
+  var HEAVEN_DAOSWAY_RATIO = 0.40;      // 大道动摇所需全庭感染率
+  var HEAVEN_DAOSWAY_LAYERS = 15;       // 九重～二重共 15 宫全部曾染疫
+  var HEAVEN_PRESSURE_LOCKED = 0.85;    // 未动摇时全庭感染力倍率
+  var HEAVEN_PURGE_BONUS_LOCKED = 1.20; // 未动摇时周天净世速率加成
+  var HEAVEN_INCENSE_PERIOD = 45;       // 香火断绝：每 45 日
+  var HEAVEN_INCENSE_SUSCEPT = 1.06;
+  var HEAVEN_INCENSE_SUSCEPT_CAP = 1.5;
+  var HEAVEN_INCENSE_PURGE = 0.95;
+  var HEAVEN_INCENSE_PURGE_FLOOR = 0.5;
+  var HEAVEN_EYE_HOT_RATIO = 0.20;      // 阵眼宫感染率阈值
+  var HEAVEN_EYE_SLOW_STEP = 0.12;      // 每座阵眼宫减速
+  var HEAVEN_SEED = { palace: 'jieyin', cls: 'zhen', count: START_INFECTED };
+  // 地府十殿
+  var GHOST_SUSCEPT = { yanwang: 0.20, panguan: 0.38, yinchai: 0.58, guizu: 0.80 };
+  var UNDERWORLD_LOTUS_HOT_RATIO = 0.20;
+  var UNDERWORLD_LOTUS_HOT_HALLS = 3;
+  var UNDERWORLD_LOTUS_SLOW_STEP = 0.12;
+  var UNDERWORLD_LOTUS_SLOW_MAX = 4;
+  var UNDERWORLD_ZHENHUN_FORCE = 0.98;  // 未染疫阎王每名：全府感染力 ×0.98^n
+  var UNDERWORLD_ZHENHUN_LOTUS = 0.02;  // 未染疫阎王每名：莲花池速率 ×(1+0.02n)
+  var UNDERWORLD_REORDER_RATIO = 0.20;  // 轮回台失序阈值
+  var UNDERWORLD_REORDER_RATE = 0.005;  // 已愈回流易感比例/日
+  var UNDERWORLD_SEED = { node: 'guimen', cls: 'guizu', count: START_INFECTED };
+
   var ENDINGS = {
     purge: {
       id: 'purge', status: 'won', label: '胜利', title: '全球肃清',
@@ -123,6 +165,22 @@
     hedao: {
       id: 'hedao', status: 'lost', label: '失败', title: '合道镇疫',
       text: '有修士参透大道，晋入合道。灵潮倒卷，疫氛尽散，此界再无瘟疫容身之地。'
+    },
+    heaven_win: {
+      id: 'heaven_win', status: 'won', label: '胜利', title: '大罗染劫',
+      text: '大道动摇，天门尽启，疫气漫入大罗宫。昊天染劫，九霄云阶尽归疫氛。'
+    },
+    heaven_purge: {
+      id: 'heaven_purge', status: 'lost', label: '失败', title: '周天荡疫',
+      text: '周天星斗大阵重辉，天雷涤荡诸宫，疫气尽散于云海之间。'
+    },
+    underworld_win: {
+      id: 'underworld_win', status: 'won', label: '胜利', title: '十殿蒙疫',
+      text: '十殿阎王尽染疫气，幽冥无主，轮回台黯，地府尽归疫病统治。'
+    },
+    underworld_awaken: {
+      id: 'underworld_awaken', status: 'lost', label: '失败', title: '地藏苏醒',
+      text: '莲花池金莲绽放，地藏王睁目苏醒，无量佛光涤净幽冥疫氛。'
     }
   };
 
@@ -274,6 +332,8 @@
     var qiGainMult = isFiniteNumber(gameState.qiGainMult) && gameState.qiGainMult > 0 ? gameState.qiGainMult : 0;
     var won = gameState.status === 'won';
     var base, regionPart, dayPart = 0, firstWinBonus = 0, qi;
+    var realmMult = won ? (REALM_WIN_QI_MULT[gameState.ending] || 1) : 1;
+    var realmDouble = realmMult > 1;
     if (won) {
       base = QI_SETTLE.winBase;
       regionPart = everCount * QI_SETTLE.winPerRegion;
@@ -284,12 +344,14 @@
         firstWinBonus = QI_SETTLE.firstWinBonus;
         qi += firstWinBonus;
       }
+      if (realmDouble) qi = Math.round(qi * realmMult);
       return {
         qi: qi, won: true, firstWin: firstWin,
         breakdown: {
           base: base, regionPart: regionPart, dayPart: dayPart,
           diffMult: diffMult, lossFactor: QI_SETTLE.lossFactor,
           firstWinBonus: firstWinBonus, qiGainMult: qiGainMult,
+          realmMult: realmMult, realmDouble: realmDouble,
           everCount: everCount, day: gameState.day
         }
       };
@@ -303,7 +365,9 @@
       breakdown: {
         base: base, regionPart: regionPart, dayPart: 0,
         diffMult: diffMult, lossFactor: QI_SETTLE.lossFactor,
-        firstWinBonus: 0, qiGainMult: qiGainMult, everCount: everCount, day: gameState.day
+        firstWinBonus: 0, qiGainMult: qiGainMult,
+        realmMult: 1, realmDouble: false,
+        everCount: everCount, day: gameState.day
       }
     };
   }
@@ -438,14 +502,233 @@
     return raw;
   }
 
+  // ---- §5.8B B1/B2：天庭九重天与地府十殿状态构建与校验 ----
+  var HEAVEN_CLASSES = ['zhen', 'jin', 'daluo'];
+  var GHOST_CLASSES = ['yanwang', 'panguan', 'yinchai', 'guizu'];
+
+  function realmPopTol(pop) { return Math.max(1e-2, pop * 1e-9); }
+
+  function createHeavenState(difficulty) {
+    var palaces = {};
+    for (var i = 0; i < WorldData.HEAVEN_PALACES.length; i++) {
+      var p = WorldData.HEAVEN_PALACES[i];
+      palaces[p.id] = {
+        zhen: { S: p.zhen || 0, I: 0, R: 0, D: 0 },
+        jin: { S: p.jin || 0, I: 0, R: 0, D: 0 },
+        daluo: { S: p.daluo || 0, I: 0, R: 0, D: 0 }
+      };
+    }
+    var seedPalace = palaces[HEAVEN_SEED.palace];
+    var seedComp = seedPalace[HEAVEN_SEED.cls];
+    var cases = Math.min(seedComp.S, HEAVEN_SEED.count);
+    seedComp.S -= cases;
+    seedComp.I += cases;
+    var gates = [];
+    for (var g = 0; g < 8; g++) gates.push(false);
+    return {
+      day: 0,
+      purge: 0,
+      gates: gates,
+      daosway: false,
+      daluoEver: false,
+      incenseCount: 0,
+      strikeTimer: REALM_STRIKE_INTERVAL[difficulty] || REALM_STRIKE_INTERVAL.normal,
+      thunder: { layer: 0, daysLeft: 0 },
+      strikeCount: 0,
+      palaces: palaces
+    };
+  }
+
+  function createUnderworldState(difficulty) {
+    var nodes = {};
+    for (var i = 0; i < WorldData.UNDERWORLD_NODES.length; i++) {
+      var n = WorldData.UNDERWORLD_NODES[i];
+      nodes[n.id] = {
+        yanwang: { S: n.yanwang || 0, I: 0, R: 0, D: 0 },
+        panguan: { S: n.panguan || 0, I: 0, R: 0, D: 0 },
+        yinchai: { S: n.yinchai || 0, I: 0, R: 0, D: 0 },
+        guizu: { S: n.guizu || 0, I: 0, R: 0, D: 0 }
+      };
+    }
+    var seedNode = nodes[UNDERWORLD_SEED.node];
+    var seedComp = seedNode[UNDERWORLD_SEED.cls];
+    var cases = Math.min(seedComp.S, UNDERWORLD_SEED.count);
+    seedComp.S -= cases;
+    seedComp.I += cases;
+    var doors = [];
+    for (var d = 0; d < 9; d++) doors.push(false);
+    var yanwangEver = [];
+    for (var y = 0; y < 10; y++) yanwangEver.push(false);
+    return {
+      day: 0,
+      lotus: 0,
+      doors: doors,
+      backdoor: false,
+      reorder: false,
+      yanwangEver: yanwangEver,
+      strikeTimer: REALM_STRIKE_INTERVAL[difficulty] || REALM_STRIKE_INTERVAL.normal,
+      strike: { node: '', daysLeft: 0 },
+      strikeCount: 0,
+      nodes: nodes
+    };
+  }
+
+  function parseRealmComp(raw, label) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) saveFail(label + '仓室无效');
+    var S = raw.S, I = raw.I, R = raw.R, D = raw.D;
+    if (!isFiniteNumber(S) || !isFiniteNumber(I) || !isFiniteNumber(R) || !isFiniteNumber(D)) saveFail(label + '仓室数值无效');
+    if (S < 0 || I < 0 || R < 0 || D < 0) saveFail(label + '仓室数值为负');
+    return { S: S, I: I, R: R, D: D };
+  }
+
+  function validateBoolArray(raw, len, label) {
+    if (!Array.isArray(raw) || raw.length !== len) saveFail(label + '无效');
+    var out = [];
+    for (var i = 0; i < len; i++) {
+      if (typeof raw[i] !== 'boolean') saveFail(label + '无效');
+      out.push(raw[i]);
+    }
+    return out;
+  }
+
+  function realmStrikeMaxInterval() {
+    return Math.max(REALM_STRIKE_INTERVAL.easy, REALM_STRIKE_INTERVAL.normal, REALM_STRIKE_INTERVAL.hard) * 2;
+  }
+
+  function validateHeavenState(raw, stateDay, status, ending) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) saveFail('天庭状态缺失');
+    if (!isInteger(raw.day) || raw.day < 0 || raw.day > stateDay) saveFail('天庭天数无效');
+    if (!isFiniteNumber(raw.purge) || raw.purge < 0 || raw.purge > 100) saveFail('周天净世进度无效');
+    var gates = validateBoolArray(raw.gates, 8, '天门状态');
+    if (typeof raw.daosway !== 'boolean') saveFail('大道动摇状态无效');
+    if (typeof raw.daluoEver !== 'boolean') saveFail('大罗染疫标记无效');
+    if (!raw.daosway && (gates[0] || raw.daluoEver)) saveFail('天门状态与大道动摇不一致');
+    if (!isInteger(raw.incenseCount) || raw.incenseCount < 0 || raw.incenseCount > 200) saveFail('香火断绝计数无效');
+    if (!isInteger(raw.strikeTimer) || raw.strikeTimer < 1 || raw.strikeTimer > realmStrikeMaxInterval()) saveFail('天雷倒计时无效');
+    if (!raw.thunder || typeof raw.thunder !== 'object' || Array.isArray(raw.thunder)) saveFail('天雷状态无效');
+    if (!isInteger(raw.thunder.layer) || raw.thunder.layer < 0 || raw.thunder.layer > 9) saveFail('天雷状态无效');
+    if (!isInteger(raw.thunder.daysLeft) || raw.thunder.daysLeft < 0 || raw.thunder.daysLeft > REALM_STRIKE_DAYS) saveFail('天雷状态无效');
+    if (!isInteger(raw.strikeCount) || raw.strikeCount < 0) saveFail('天雷计数无效');
+    if (!raw.palaces || typeof raw.palaces !== 'object' || Array.isArray(raw.palaces)) saveFail('天庭宫阙数据缺失');
+    var palaces = {};
+    for (var i = 0; i < WorldData.HEAVEN_PALACES.length; i++) {
+      var base = WorldData.HEAVEN_PALACES[i];
+      var src = raw.palaces[base.id];
+      if (!src || typeof src !== 'object' || Array.isArray(src)) saveFail(base.name + '数据缺失');
+      var out = {};
+      for (var c = 0; c < HEAVEN_CLASSES.length; c++) {
+        var cls = HEAVEN_CLASSES[c];
+        var comp = parseRealmComp(src[cls], base.name + '·' + cls);
+        var pop = base[cls] || 0;
+        if (Math.abs(comp.S + comp.I + comp.R + comp.D - pop) > realmPopTol(pop)) saveFail(base.name + '人口不守恒');
+        out[cls] = comp;
+      }
+      var daluoPop = base.daluo || 0;
+      if (daluoPop > 0) {
+        var dl = out.daluo;
+        if (raw.daluoEver) {
+          if (dl.S !== 0 || dl.I + dl.R + dl.D !== daluoPop) saveFail('大罗染疫状态不一致');
+        } else if (dl.S !== daluoPop || dl.I !== 0 || dl.R !== 0 || dl.D !== 0) {
+          saveFail('大罗染疫状态不一致');
+        }
+      }
+      palaces[base.id] = out;
+    }
+    if ((ending === 'heaven_win') !== raw.daluoEver) saveFail('天庭结局与大罗染疫不一致');
+    if (ending === 'heaven_purge' && raw.purge < 100) saveFail('天庭结局与净世进度不一致');
+    if (status !== 'playing') {
+      if (ending !== 'heaven_win' && ending !== 'heaven_purge' && ending !== 'timeout') saveFail('天庭结局无效');
+    } else if (ending !== null) {
+      saveFail('天庭结局无效');
+    }
+    return {
+      day: raw.day,
+      purge: raw.purge,
+      gates: gates,
+      daosway: raw.daosway,
+      daluoEver: raw.daluoEver,
+      incenseCount: raw.incenseCount,
+      strikeTimer: raw.strikeTimer,
+      thunder: { layer: raw.thunder.layer, daysLeft: raw.thunder.daysLeft },
+      strikeCount: raw.strikeCount,
+      palaces: palaces
+    };
+  }
+
+  function validateUnderworldState(raw, stateDay, status, ending) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) saveFail('地府状态缺失');
+    if (!isInteger(raw.day) || raw.day < 0 || raw.day > stateDay) saveFail('地府天数无效');
+    if (!isFiniteNumber(raw.lotus) || raw.lotus < 0 || raw.lotus > 100) saveFail('莲花池进度无效');
+    var doors = validateBoolArray(raw.doors, 9, '殿门状态');
+    if (typeof raw.backdoor !== 'boolean') saveFail('后门状态无效');
+    if (typeof raw.reorder !== 'boolean') saveFail('轮回失序状态无效');
+    var yanwangEver = validateBoolArray(raw.yanwangEver, 10, '阎王染疫标记');
+    if (!isInteger(raw.strikeTimer) || raw.strikeTimer < 1 || raw.strikeTimer > realmStrikeMaxInterval()) saveFail('缉疫倒计时无效');
+    if (!raw.strike || typeof raw.strike !== 'object' || Array.isArray(raw.strike)) saveFail('缉疫状态无效');
+    if (typeof raw.strike.node !== 'string' || (raw.strike.node !== '' && !WorldData.UNDERWORLD_BY_ID[raw.strike.node])) saveFail('缉疫状态无效');
+    if (!isInteger(raw.strike.daysLeft) || raw.strike.daysLeft < 0 || raw.strike.daysLeft > REALM_STRIKE_DAYS) saveFail('缉疫状态无效');
+    if (!isInteger(raw.strikeCount) || raw.strikeCount < 0) saveFail('缉疫计数无效');
+    if (!raw.nodes || typeof raw.nodes !== 'object' || Array.isArray(raw.nodes)) saveFail('地府节点数据缺失');
+    var nodes = {};
+    for (var i = 0; i < WorldData.UNDERWORLD_NODES.length; i++) {
+      var base = WorldData.UNDERWORLD_NODES[i];
+      var src = raw.nodes[base.id];
+      if (!src || typeof src !== 'object' || Array.isArray(src)) saveFail(base.name + '数据缺失');
+      var out = {};
+      for (var c = 0; c < GHOST_CLASSES.length; c++) {
+        var cls = GHOST_CLASSES[c];
+        var comp = parseRealmComp(src[cls], base.name + '·' + cls);
+        var pop = base[cls] || 0;
+        if (Math.abs(comp.S + comp.I + comp.R + comp.D - pop) > realmPopTol(pop)) saveFail(base.name + '人口不守恒');
+        out[cls] = comp;
+      }
+      if (base.yanwang > 0) {
+        var everFlag = yanwangEver[base.hall - 1];
+        var yw = out.yanwang;
+        if (everFlag) {
+          if (yw.S !== 0 || yw.I + yw.R + yw.D !== base.yanwang) saveFail(base.name + '阎王染疫状态不一致');
+        } else if (yw.S !== base.yanwang || yw.I !== 0 || yw.R !== 0 || yw.D !== 0) {
+          saveFail(base.name + '阎王染疫状态不一致');
+        }
+      }
+      nodes[base.id] = out;
+    }
+    var allKings = true;
+    for (var y = 0; y < yanwangEver.length; y++) {
+      if (!yanwangEver[y]) { allKings = false; break; }
+    }
+    if (allKings !== (ending === 'underworld_win')) saveFail('地府结局与阎王染疫不一致');
+    if (ending === 'underworld_awaken' && raw.lotus < 100) saveFail('地府结局与莲花池进度不一致');
+    if (status !== 'playing') {
+      if (ending !== 'underworld_win' && ending !== 'underworld_awaken' && ending !== 'timeout') saveFail('地府结局无效');
+    } else if (ending !== null) {
+      saveFail('地府结局无效');
+    }
+    return {
+      day: raw.day,
+      lotus: raw.lotus,
+      doors: doors,
+      backdoor: raw.backdoor,
+      reorder: raw.reorder,
+      yanwangEver: yanwangEver,
+      strikeTimer: raw.strikeTimer,
+      strike: { node: raw.strike.node, daysLeft: raw.strike.daysLeft },
+      strikeCount: raw.strikeCount,
+      nodes: nodes
+    };
+  }
+
   // 校验存档状态并重建为可运行的状态对象；静态地区资料一律以 WorldData 为准
   function buildStateFromSave(save) {
     var s = save.state;
     var isLegacy = save.v === LEGACY_SAVE_VERSION;
-    var isCurrent = save.v === SAVE_VERSION;
-    var hasBoons = save.v >= 3; // v3 起含机缘与灵气结算；v4 另含商品扩展快照
+    var isV4Plus = save.v >= 4;   // v4 起含商品扩展快照
+    var isV5Plus = save.v >= 5;   // v5 起含天庭/地府状态
+    var hasBoons = save.v >= 3; // v3 起含机缘与灵气结算
     if (!s || typeof s !== 'object' || Array.isArray(s)) saveFail('状态格式无效');
-    if (!isInteger(s.day) || s.day < 0 || s.day > MAX_DAYS) saveFail('天数越界');
+    var phaseRaw = s.phase === undefined ? 'mortal' : s.phase;
+    var maxDay = (phaseRaw === 'heaven' || phaseRaw === 'underworld') ? MAX_DAYS + REALM_MAX_EXTRA_DAYS : MAX_DAYS;
+    if (!isInteger(s.day) || s.day < 0 || s.day > maxDay) saveFail('天数越界');
     if (!DIFFICULTIES[s.difficulty]) saveFail('难度无效');
     if (!isInteger(s.seed) || s.seed < 0 || s.seed > 0xFFFFFFFF) saveFail('种子无效');
     if (!isInteger(s.rngState) || s.rngState <= 0 || s.rngState > 0xFFFFFFFF) saveFail('随机数状态无效');
@@ -459,9 +742,9 @@
       if (ENDINGS[ending].status !== s.status) saveFail('结局与胜负状态不一致');
     } else if (s.status !== 'playing') saveFail('缺少结局');
     var endingDay = (s.endingDay === undefined || s.endingDay === null) ? null : s.endingDay;
-    if (endingDay !== null && (!isInteger(endingDay) || endingDay < 0 || endingDay > MAX_DAYS)) saveFail('结局天数无效');
+    if (endingDay !== null && (!isInteger(endingDay) || endingDay < 0 || endingDay > maxDay)) saveFail('结局天数无效');
 
-    var phase = s.phase === undefined ? 'mortal' : s.phase;
+    var phase = phaseRaw;
     if (PHASES.indexOf(phase) < 0) saveFail('界域阶段无效');
 
     var startRegion = (s.startRegion === undefined || s.startRegion === null) ? null : s.startRegion;
@@ -628,8 +911,8 @@
       if (!isInteger(s.boonWaiveUsed) || s.boonWaiveUsed < 0 || s.boonWaiveUsed > boonWaiveMax) saveFail('机缘放弃次数无效');
       boonWaiveUsed = s.boonWaiveUsed;
 
-      // §5.8A2 商品扩展（v4 起）：新档严格校验，v3 旧档按默认值补齐
-      if (isCurrent) {
+      // §5.8A2 商品扩展（v4 起）：v4/v5 新档严格校验，v3 旧档按默认值补齐
+      if (isV4Plus) {
         if (!isInteger(s.boonStashMax) || s.boonStashMax < BOON_STASH_MAX || s.boonStashMax > BOON_STASH_MAX + 100) saveFail('机缘暂存上限无效');
         boonStashMax = s.boonStashMax;
         if (!isInteger(s.boonRerollBonus) || s.boonRerollBonus < 0 || s.boonRerollBonus > 100) saveFail('机缘刷新加成无效');
@@ -781,6 +1064,32 @@
       if (!allEver) saveFail('界域阶段与感染状态不一致');
     }
 
+    // ---- §5.8B B1/B2：两界状态（v5 严格校验；v1–v4 旧档若已入两界按新结构初始化） ----
+    var heavenState = null;
+    var underworldState = null;
+    var isRealmEnding = (ending === 'heaven_win' || ending === 'heaven_purge' || ending === 'underworld_win' || ending === 'underworld_awaken');
+    if (phase === 'heaven') {
+      if (isV5Plus) {
+        if (s.underworld !== null) saveFail('地府状态不应存在');
+        heavenState = validateHeavenState(s.heaven, s.day, s.status, ending);
+      } else {
+        heavenState = createHeavenState(s.difficulty);
+      }
+    } else if (phase === 'underworld') {
+      if (isV5Plus) {
+        if (s.heaven !== null) saveFail('天庭状态不应存在');
+        underworldState = validateUnderworldState(s.underworld, s.day, s.status, ending);
+      } else {
+        underworldState = createUnderworldState(s.difficulty);
+      }
+    } else {
+      if (isV5Plus) {
+        if (s.heaven !== null) saveFail('天庭状态不应存在');
+        if (s.underworld !== null) saveFail('地府状态不应存在');
+      }
+      if (isRealmEnding) saveFail('结局与界域阶段不一致');
+    }
+
     var rawPlayerLog = s.log === undefined ? [] : s.log;
     if (!Array.isArray(rawPlayerLog)) saveFail('日志数据无效');
 
@@ -788,6 +1097,8 @@
       day: s.day,
       difficulty: s.difficulty,
       phase: phase,
+      heaven: heavenState,
+      underworld: underworldState,
       seed: s.seed,
       rngState: s.rngState,
       eventRngState: s.eventRngState,
@@ -887,6 +1198,8 @@
       day: 0,
       difficulty: difficulty,
       phase: 'mortal',
+      heaven: null,
+      underworld: null,
       seed: seed,
       rngState: rngSeed,
       eventRngState: eventSeed,
@@ -979,7 +1292,17 @@
       if (state.phase !== 'choice') return false;
       if (realm === 'heaven' || realm === 'underworld') {
         state.phase = realm;
-        pushNews(state.day, 'milestone', realm === 'heaven' ? '疫旗直指云阶：攻打天庭。' : '疫旗沉入幽冥：侵入地府。');
+        if (realm === 'heaven') {
+          state.heaven = createHeavenState(state.difficulty);
+          state.underworld = null;
+          pushNews(state.day, 'milestone', '疫旗直指云阶：攻打天庭。');
+          pushNews(state.day, 'milestone', '接引云台首现疫气，周天星斗大阵自行运转。');
+        } else {
+          state.underworld = createUnderworldState(state.difficulty);
+          state.heaven = null;
+          pushNews(state.day, 'milestone', '疫旗沉入幽冥：侵入地府。');
+          pushNews(state.day, 'milestone', '鬼门关首现疫气，莲花池泛起微澜。');
+        }
         recomputeModifiers();
         return true;
       }
@@ -1030,6 +1353,8 @@
         }
         addEffects(mods, scale === 1 ? bdef.effects : scaleEffects(bdef.effects, scale));
       }
+      // §5.8B：两界无修士修行，机缘与仓库对修行的折减一律不生效
+      if (state.phase === 'heaven' || state.phase === 'underworld') mods.cultivationSlow = 0;
       state.modifiers = mods;
       state.attributes.infectivity = BASE_ATTRIBUTES.infectivity + mods.infectivity;
       state.attributes.severity = BASE_ATTRIBUTES.severity + mods.severity;
@@ -1404,9 +1729,687 @@
       return { ok: true, count: state.boonStash.length };
     }
 
+    // ---- §5.8B B1/B2：天庭九重天 / 地府十殿 每日演化 ----
+    function tickRealmTimedEffects() {
+      if (!state.timedEvents.length) return;
+      var changed = false;
+      for (var ti = state.timedEvents.length - 1; ti >= 0; ti--) {
+        state.timedEvents[ti].daysLeft -= 1;
+        if (state.timedEvents[ti].daysLeft <= 0) {
+          state.timedEvents.splice(ti, 1);
+          changed = true;
+        }
+      }
+      if (changed) recomputeModifiers();
+    }
+
+    function heavenPalaceStats(hs) {
+      var bases = WorldData.HEAVEN_PALACES;
+      var byId = {};
+      var layers = [];
+      for (var l = 1; l <= 9; l++) layers.push({ layer: l, pop: 0, I: 0, S: 0, R: 0, D: 0, ratio: 0, palaceIds: [] });
+      var tS = 0, tI = 0, tR = 0, tD = 0, tPop = 0;
+      for (var i = 0; i < bases.length; i++) {
+        var base = bases[i];
+        var ps = hs.palaces[base.id];
+        var S = 0, I = 0, R = 0, D = 0;
+        for (var c = 0; c < HEAVEN_CLASSES.length; c++) {
+          var comp = ps[HEAVEN_CLASSES[c]];
+          S += comp.S; I += comp.I; R += comp.R; D += comp.D;
+        }
+        var pop = S + I + R + D;
+        byId[base.id] = {
+          base: base, pop: pop, S: S, I: I, R: R, D: D,
+          ratio: pop > 0 ? I / pop : 0,
+          ever: S < pop - 1e-9
+        };
+        var lay = layers[base.layer - 1];
+        lay.pop += pop; lay.I += I; lay.S += S; lay.R += R; lay.D += D;
+        lay.palaceIds.push(base.id);
+        tS += S; tI += I; tR += R; tD += D; tPop += pop;
+      }
+      for (var k = 0; k < layers.length; k++) {
+        layers[k].ratio = layers[k].pop > 0 ? layers[k].I / layers[k].pop : 0;
+      }
+      return {
+        byId: byId, layers: layers,
+        totalPop: tPop, totalI: tI, totalS: tS, totalR: tR, totalD: tD,
+        ratio: tPop > 0 ? tI / tPop : 0
+      };
+    }
+
+    function heavenNeighborMax(stats, gates) {
+      var out = {};
+      var bases = WorldData.HEAVEN_PALACES;
+      for (var i = 0; i < bases.length; i++) out[bases[i].id] = 0;
+      for (var r = 0; r < WorldData.HEAVEN_ROUTES.length; r++) {
+        var route = WorldData.HEAVEN_ROUTES[r];
+        if (route.type === 'bridge' && !gates[route.gate - 1]) continue;
+        var ra = stats.byId[route.a].ratio;
+        var rb = stats.byId[route.b].ratio;
+        if (rb > out[route.a]) out[route.a] = rb;
+        if (ra > out[route.b]) out[route.b] = ra;
+      }
+      return out;
+    }
+
+    function heavenIncense(incenseCount) {
+      return {
+        suscept: Math.min(HEAVEN_INCENSE_SUSCEPT_CAP, Math.pow(HEAVEN_INCENSE_SUSCEPT, incenseCount)),
+        purge: Math.max(HEAVEN_INCENSE_PURGE_FLOOR, Math.pow(HEAVEN_INCENSE_PURGE, incenseCount))
+      };
+    }
+
+    function heavenPurgeRate(hs, stats) {
+      var eyeHot = 0;
+      for (var i = 0; i < WorldData.HEAVEN_PALACES.length; i++) {
+        var base = WorldData.HEAVEN_PALACES[i];
+        if (!base.eye) continue;
+        if (stats.byId[base.id].ratio >= HEAVEN_EYE_HOT_RATIO) eyeHot++;
+      }
+      var inc = heavenIncense(hs.incenseCount);
+      var diff = REALM_PURGE_DIFF[state.difficulty] || 1;
+      var slow = Math.max(0, 1 - HEAVEN_EYE_SLOW_STEP * eyeHot);
+      var bonus = hs.daosway ? 1 : HEAVEN_PURGE_BONUS_LOCKED;
+      return {
+        rate: (100 / REALM_BASE_DAYS) * slow * bonus * inc.purge * diff,
+        eyeHot: eyeHot, slow: slow, bonus: bonus,
+        incensePurge: inc.purge, incenseSuscept: inc.suscept, diffMult: diff
+      };
+    }
+
+    function tickHeaven() {
+      var hs = state.heaven;
+      if (!hs) return;
+      state.day += 1;
+      hs.day += 1;
+      tickRealmTimedEffects();
+      hs.incenseCount = Math.floor(hs.day / HEAVEN_INCENSE_PERIOD);
+      var attrs = state.attributes;
+      var mods = state.modifiers;
+      var diff = currentDifficulty();
+      var spreadDiff = REALM_SPREAD_DIFF[state.difficulty] || 1;
+      var baseInterval = REALM_STRIKE_INTERVAL[state.difficulty] || REALM_STRIKE_INTERVAL.normal;
+
+      var startStats = heavenPalaceStats(hs);
+      var weakened = startStats.byId.leibu.ever && startStats.byId.leichi.ever;
+
+      // 天门锁重：相邻重天云桥（gate g=2..8 由 g+1 重天整层感染率驱动）
+      for (var g = 2; g <= 8; g++) {
+        var lowerRatio = startStats.layers[g].ratio;
+        if (hs.gates[g - 1]) {
+          if (lowerRatio < REALM_GATE_CLOSE) {
+            hs.gates[g - 1] = false;
+            pushNews(state.day, 'milestone', '第' + (g + 1) + '重天疫气消退，通往第' + g + '重天的天门重封。');
+          }
+        } else if (lowerRatio >= REALM_GATE_OPEN) {
+          hs.gates[g - 1] = true;
+          pushNews(state.day, 'milestone', '第' + (g + 1) + '重天疫气弥漫，通往第' + g + '重天的天门开启。');
+        }
+      }
+
+      // 大道动摇：九重～二重 15 宫全部曾染疫 且 全庭当前感染率 ≥ 40%
+      if (!hs.daosway) {
+        var all15 = true;
+        for (var di = 0; di < WorldData.HEAVEN_PALACES.length; di++) {
+          var dbase = WorldData.HEAVEN_PALACES[di];
+          if (dbase.layer >= 2 && !startStats.byId[dbase.id].ever) { all15 = false; break; }
+        }
+        if (all15 && startStats.ratio >= HEAVEN_DAOSWAY_RATIO) {
+          hs.daosway = true;
+          hs.gates[0] = true;
+          pushNews(state.day, 'milestone', '大道动摇：九重天尽染，大道镇压失效，一重天云桥开启！');
+        }
+      }
+
+      // 天雷诛邪：每 12 日（easy 15 / hard 9）锁定感染率最高重天
+      hs.strikeTimer -= 1;
+      if (hs.strikeTimer <= 0) {
+        var targetLayer = 0, bestRatio = 0;
+        for (var li = 0; li < startStats.layers.length; li++) {
+          var lay = startStats.layers[li];
+          if (lay.I > 0 && lay.ratio > bestRatio) { bestRatio = lay.ratio; targetLayer = li + 1; }
+        }
+        var nextInterval = baseInterval * (weakened ? 2 : 1);
+        if (targetLayer > 0) {
+          var frac = weakened ? REALM_STRIKE_REDUCE / 2 : REALM_STRIKE_REDUCE;
+          var layerTotalI = startStats.layers[targetLayer - 1].I;
+          var cutTotal = Math.max(1, layerTotalI * frac);
+          if (cutTotal > layerTotalI) cutTotal = layerTotalI;
+          var layIds = startStats.layers[targetLayer - 1].palaceIds;
+          for (var ti2 = 0; ti2 < layIds.length; ti2++) {
+            var ps2 = hs.palaces[layIds[ti2]];
+            for (var c2 = 0; c2 < HEAVEN_CLASSES.length; c2++) {
+              var comp2 = ps2[HEAVEN_CLASSES[c2]];
+              if (comp2.I <= 0) continue;
+              var piece = cutTotal * (comp2.I / layerTotalI);
+              if (piece > comp2.I) piece = comp2.I;
+              comp2.I -= piece;
+              comp2.R += piece;
+            }
+          }
+          hs.thunder = { layer: targetLayer, daysLeft: REALM_STRIKE_DAYS };
+          hs.strikeCount += 1;
+          hs.strikeTimer = nextInterval;
+          pushNews(state.day, 'milestone', '天雷诛邪：天雷锁定第' + targetLayer + '重天，疫气受挫。');
+        } else {
+          hs.strikeTimer = nextInterval;
+        }
+      }
+
+      // 传播与 SIRD
+      var neighborMax = heavenNeighborMax(startStats, hs.gates);
+      var inc = heavenIncense(hs.incenseCount);
+      var pressure = hs.daosway ? 1 : HEAVEN_PRESSURE_LOCKED;
+      var suppressedLayer = (hs.thunder && hs.thunder.daysLeft > 0) ? hs.thunder.layer : 0;
+      var betaBase = BASE_BETA * Math.max(0, attrs.infectivity) * REALM_BETA_MULT;
+      var gamma = BASE_RECOVERY * REALM_GAMMA_MULT * Math.max(0.15, 1 + mods.recoveryMult);
+      var alpha = BASE_DEATH * Math.max(0, attrs.lethality) * REALM_ALPHA_MULT * Math.max(0, 1 + mods.deathMult);
+      var removeRate = gamma + alpha;
+      var recoverShare = removeRate > 0 ? gamma / removeRate : 1;
+      var layerSuscepts = {};
+      for (var lsi = 0; lsi < WorldData.HEAVEN_LAYERS.length; lsi++) {
+        layerSuscepts[WorldData.HEAVEN_LAYERS[lsi].layer] = WorldData.HEAVEN_LAYERS[lsi].suscept;
+      }
+      var totalNew = 0;
+      for (var pi = 0; pi < WorldData.HEAVEN_PALACES.length; pi++) {
+        var pbase = WorldData.HEAVEN_PALACES[pi];
+        var pstats = startStats.byId[pbase.id];
+        var prevFactor = Math.max(pstats.ratio, neighborMax[pbase.id] * REALM_NEIGHBOR_CARRY);
+        if (prevFactor <= 0) continue;
+        var force = betaBase * prevFactor * pressure;
+        if (suppressedLayer && pbase.layer === suppressedLayer) force *= REALM_STRIKE_SUPPRESS;
+        var layerSus = layerSuscepts[pbase.layer] || 1;
+        var comps = hs.palaces[pbase.id];
+        for (var ci = 0; ci < 2; ci++) {
+          var cls = HEAVEN_CLASSES[ci];
+          var comp = comps[cls];
+          if (comp.S <= 0 && comp.I <= 0) continue;
+          var pVal = force * layerSus * HEAVEN_IMMORTAL_SUSCEPT[cls] * inc.suscept * spreadDiff;
+          if (pVal < 0) pVal = 0;
+          if (pVal > 1) pVal = 1;
+          var newInf = comp.S * pVal;
+          if (!isFinite(newInf) || newInf < 0) newInf = 0;
+          if (newInf > comp.S) newInf = comp.S;
+          var removed = removeRate * comp.I;
+          if (!isFinite(removed) || removed < 0) removed = 0;
+          if (removed > comp.I) removed = comp.I;
+          var recover = removed * recoverShare;
+          comp.S -= newInf;
+          comp.I += newInf - removed;
+          comp.R += recover;
+          comp.D += removed - recover;
+          if (comp.S < 0) comp.S = 0;
+          if (comp.I < 0) comp.I = 0;
+          totalNew += newInf;
+        }
+        // 大罗（昊天）：未动摇不染；动摇后按伯努利判定
+        if (pbase.daluo > 0 && hs.daosway && !hs.daluoEver) {
+          var dl = comps.daluo;
+          if (dl.S > 0) {
+            var pDaluo = force * layerSus * HEAVEN_IMMORTAL_SUSCEPT.daluo * spreadDiff;
+            if (pDaluo < 0) pDaluo = 0;
+            if (pDaluo > 1) pDaluo = 1;
+            if (rng.next() < pDaluo) {
+              dl.S = 0; dl.I = pbase.daluo; dl.R = 0; dl.D = 0;
+              hs.daluoEver = true;
+              pushNews(state.day, 'milestone', '大罗宫昊天染疫！九霄震动。');
+            }
+          }
+        }
+      }
+      if (totalNew > 0) {
+        state.totalInfectedEver += totalNew;
+        state.dna += totalNew * DNA_PER_CASE * Math.max(0, 1 + mods.dnaMult) * diff.dnaGain;
+      }
+
+      // 周天净世
+      var afterStats = heavenPalaceStats(hs);
+      var purgeInfo = heavenPurgeRate(hs, afterStats);
+      hs.purge = Math.min(100, hs.purge + purgeInfo.rate);
+
+      if (hs.thunder.daysLeft > 0) hs.thunder.daysLeft -= 1;
+
+      // 新闻里程碑
+      for (var ni = 0; ni < WorldData.HEAVEN_PALACES.length; ni++) {
+        var nb = WorldData.HEAVEN_PALACES[ni];
+        if (afterStats.byId[nb.id].ever && !startStats.byId[nb.id].ever) {
+          announceOnce('heavenEver_' + nb.id, nb.name + '出现疫气。');
+        }
+      }
+      if (hs.incenseCount > 0) announceOnce('heavenIncense1', '香火断绝：入天庭已满四十五日，道心渐蒙，仙神易染。');
+      if (hs.purge >= 25) announceOnce('heavenPurge25', '周天净世已行四分有一，诸宫清光渐盛。');
+      if (hs.purge >= 50) announceOnce('heavenPurge50', '周天净世过半，疫气渐被涤荡。');
+      if (hs.purge >= 75) announceOnce('heavenPurge75', '周天净世只余最后关头，诸宫待净。');
+
+      // 结局判定（先胜后败）
+      if (hs.daluoEver) {
+        finish('won', 'heaven_win');
+      } else if (hs.purge >= 100) {
+        hs.purge = 100;
+        finish('lost', 'heaven_purge');
+      } else if (state.day >= MAX_DAYS + REALM_MAX_EXTRA_DAYS) {
+        finish('lost', 'timeout');
+      }
+    }
+
+    function underworldNodeStats(uw) {
+      var bases = WorldData.UNDERWORLD_NODES;
+      var byId = {};
+      var tS = 0, tI = 0, tR = 0, tD = 0, tPop = 0;
+      for (var i = 0; i < bases.length; i++) {
+        var base = bases[i];
+        var ps = uw.nodes[base.id];
+        var S = 0, I = 0, R = 0, D = 0;
+        for (var c = 0; c < GHOST_CLASSES.length; c++) {
+          var comp = ps[GHOST_CLASSES[c]];
+          S += comp.S; I += comp.I; R += comp.R; D += comp.D;
+        }
+        var pop = S + I + R + D;
+        byId[base.id] = {
+          base: base, pop: pop, S: S, I: I, R: R, D: D,
+          ratio: pop > 0 ? I / pop : 0,
+          ever: S < pop - 1e-9
+        };
+        tS += S; tI += I; tR += R; tD += D; tPop += pop;
+      }
+      var hotHalls = 0;
+      var halls = [];
+      for (var h = 0; h < bases.length; h++) {
+        if (bases[h].kind !== 'hall') continue;
+        var info = byId[bases[h].id];
+        halls.push({ base: bases[h], info: info });
+        if (info.ratio >= UNDERWORLD_LOTUS_HOT_RATIO) hotHalls++;
+      }
+      var zhenhunCount = 0;
+      for (var y = 0; y < uw.yanwangEver.length; y++) {
+        if (!uw.yanwangEver[y]) zhenhunCount++;
+      }
+      return {
+        byId: byId, halls: halls, hotHalls: hotHalls, zhenhunCount: zhenhunCount,
+        totalPop: tPop, totalI: tI, totalS: tS, totalR: tR, totalD: tD,
+        ratio: tPop > 0 ? tI / tPop : 0
+      };
+    }
+
+    function underworldNeighborMax(stats, uw) {
+      var out = {};
+      var bases = WorldData.UNDERWORLD_NODES;
+      for (var i = 0; i < bases.length; i++) out[bases[i].id] = 0;
+      for (var r = 0; r < WorldData.UNDERWORLD_ROUTES.length; r++) {
+        var route = WorldData.UNDERWORLD_ROUTES[r];
+        if (route.type === 'door' && !uw.doors[route.door - 1]) continue;
+        if (route.type === 'backdoor' && !uw.backdoor) continue;
+        var ra = stats.byId[route.a].ratio;
+        var rb = stats.byId[route.b].ratio;
+        if (rb > out[route.a]) out[route.a] = rb;
+        if (ra > out[route.b]) out[route.b] = ra;
+      }
+      return out;
+    }
+
+    function underworldLotusRate(uw, stats) {
+      var blocks = stats.hotHalls >= UNDERWORLD_LOTUS_HOT_HALLS
+        ? Math.min(UNDERWORLD_LOTUS_SLOW_MAX, stats.hotHalls - 2) : 0;
+      var slow = Math.max(0, 1 - UNDERWORLD_LOTUS_SLOW_STEP * blocks);
+      var zh = 1 + UNDERWORLD_ZHENHUN_LOTUS * stats.zhenhunCount;
+      var diff = REALM_PURGE_DIFF[state.difficulty] || 1;
+      return {
+        rate: (100 / REALM_BASE_DAYS) * slow * zh * diff,
+        blocks: blocks, slow: slow, zhenhunLotus: zh, diffMult: diff, hotHalls: stats.hotHalls
+      };
+    }
+
+    function tickUnderworld() {
+      var uw = state.underworld;
+      if (!uw) return;
+      state.day += 1;
+      uw.day += 1;
+      tickRealmTimedEffects();
+      var attrs = state.attributes;
+      var mods = state.modifiers;
+      var diff = currentDifficulty();
+      var spreadDiff = REALM_SPREAD_DIFF[state.difficulty] || 1;
+      var baseInterval = REALM_STRIKE_INTERVAL[state.difficulty] || REALM_STRIKE_INTERVAL.normal;
+
+      var startStats = underworldNodeStats(uw);
+
+      // 殿门链：door d 由 h_d 当前感染率驱动；后门需九殿曾染疫
+      for (var d = 1; d <= 9; d++) {
+        var hallInfo = startStats.byId['h' + d];
+        if (uw.doors[d - 1]) {
+          if (hallInfo.ratio < REALM_GATE_CLOSE) {
+            uw.doors[d - 1] = false;
+            pushNews(state.day, 'milestone', '第' + d + '殿疫气消退，通往下一殿的殿门重封。');
+          }
+        } else if (hallInfo.ratio >= REALM_GATE_OPEN) {
+          uw.doors[d - 1] = true;
+          pushNews(state.day, 'milestone', '第' + d + '殿疫气弥漫，通往' + (d + 1) + '殿的殿门开启。');
+        }
+      }
+      if (!uw.backdoor && startStats.byId.h9.ever) {
+        uw.backdoor = true;
+        pushNews(state.day, 'milestone', '九殿曾染疫气，后门直通轮回台。');
+      }
+
+      // 轮回失序：轮回台当前感染率 ≥ 20%
+      uw.reorder = startStats.byId.lunhui.ratio >= UNDERWORLD_REORDER_RATIO;
+      if (uw.reorder) announceOnce('underworldReorder', '轮回失序：轮回台染疫过重，已愈者返归易感。');
+
+      // 阴差缉疫：每 12 日（easy 15 / hard 9）锁定感染率最高节点
+      var weakened = uw.yanwangEver[0] && uw.yanwangEver[9];
+      uw.strikeTimer -= 1;
+      if (uw.strikeTimer <= 0) {
+        var targetId = '', bestRatio = 0;
+        for (var ni = 0; ni < WorldData.UNDERWORLD_NODES.length; ni++) {
+          var nb = WorldData.UNDERWORLD_NODES[ni];
+          var ninfo = startStats.byId[nb.id];
+          if (ninfo.I > 0 && ninfo.ratio > bestRatio) { bestRatio = ninfo.ratio; targetId = nb.id; }
+        }
+        var nextInt = baseInterval * (weakened ? 2 : 1);
+        if (targetId) {
+          var frac = weakened ? REALM_STRIKE_REDUCE / 2 : REALM_STRIKE_REDUCE;
+          var nodeTotalI = startStats.byId[targetId].I;
+          var nodeComp = uw.nodes[targetId];
+          var reduced = 0;
+          var yw = nodeComp.yanwang;
+          if (yw.I > 0) { yw.I = 0; yw.R = 1; reduced = 1; }
+          var contI = nodeComp.panguan.I + nodeComp.yinchai.I + nodeComp.guizu.I;
+          var targetCut = nodeTotalI * frac;
+          if (targetCut < 1) targetCut = 1;
+          var cutCont = Math.min(contI, Math.max(0, targetCut - reduced));
+          if (cutCont > 0 && contI > 0) {
+            var share = cutCont / contI;
+            for (var gi = 1; gi < GHOST_CLASSES.length; gi++) {
+              var gc = nodeComp[GHOST_CLASSES[gi]];
+              if (gc.I <= 0) continue;
+              var piece = gc.I * share;
+              gc.I -= piece;
+              gc.R += piece;
+            }
+          }
+          uw.strike = { node: targetId, daysLeft: REALM_STRIKE_DAYS };
+          uw.strikeCount += 1;
+          uw.strikeTimer = nextInt;
+          pushNews(state.day, 'milestone', '阴差缉疫：' + WorldData.UNDERWORLD_BY_ID[targetId].name + ' 疫气受缉。');
+        } else {
+          uw.strikeTimer = nextInt;
+        }
+      }
+
+      // 传播与 SIRD
+      var neighborMax = underworldNeighborMax(startStats, uw);
+      var forcePressure = Math.pow(UNDERWORLD_ZHENHUN_FORCE, startStats.zhenhunCount);
+      var suppressedNode = (uw.strike && uw.strike.daysLeft > 0) ? uw.strike.node : '';
+      var betaBase = BASE_BETA * Math.max(0, attrs.infectivity) * REALM_BETA_MULT;
+      var gamma = BASE_RECOVERY * REALM_GAMMA_MULT * Math.max(0.15, 1 + mods.recoveryMult);
+      var alpha = BASE_DEATH * Math.max(0, attrs.lethality) * REALM_ALPHA_MULT * Math.max(0, 1 + mods.deathMult);
+      var removeRate = gamma + alpha;
+      var recoverShare = removeRate > 0 ? gamma / removeRate : 1;
+      var totalNew = 0;
+      for (var pi = 0; pi < WorldData.UNDERWORLD_NODES.length; pi++) {
+        var nbase = WorldData.UNDERWORLD_NODES[pi];
+        var nstats = startStats.byId[nbase.id];
+        var prevFactor = Math.max(nstats.ratio, neighborMax[nbase.id] * REALM_NEIGHBOR_CARRY);
+        if (prevFactor <= 0) continue;
+        var force = betaBase * prevFactor * forcePressure;
+        if (suppressedNode && nbase.id === suppressedNode) force *= REALM_STRIKE_SUPPRESS;
+        var ncomps = uw.nodes[nbase.id];
+        // 阎王：每殿 1 位，伯努利感染与整数恢复/死亡
+        if (nbase.yanwang > 0) {
+          var ycomp = ncomps.yanwang;
+          if (ycomp.S > 0) {
+            var pY = force * nbase.suscept * GHOST_SUSCEPT.yanwang * spreadDiff;
+            if (pY < 0) pY = 0;
+            if (pY > 1) pY = 1;
+            if (rng.next() < pY) {
+              ycomp.S = 0; ycomp.I = nbase.yanwang;
+              if (!uw.yanwangEver[nbase.hall - 1]) {
+                uw.yanwangEver[nbase.hall - 1] = true;
+                pushNews(state.day, 'milestone', '十殿阎王·' + nbase.king + '染疫！十殿镇魂渐弱。');
+              }
+              totalNew += nbase.yanwang;
+            }
+          } else if (ycomp.I > 0) {
+            var roll = rng.next();
+            if (roll < gamma) {
+              ycomp.I = 0; ycomp.R = nbase.yanwang;
+            } else if (roll < removeRate) {
+              ycomp.I = 0; ycomp.D = nbase.yanwang;
+            }
+          }
+        }
+        // 判官 / 阴差 / 鬼卒游魂：连续 SIRD
+        for (var ci = 1; ci < GHOST_CLASSES.length; ci++) {
+          var cls = GHOST_CLASSES[ci];
+          var comp = ncomps[cls];
+          if (comp.S <= 0 && comp.I <= 0) continue;
+          var pVal = force * nbase.suscept * GHOST_SUSCEPT[cls] * spreadDiff;
+          if (pVal < 0) pVal = 0;
+          if (pVal > 1) pVal = 1;
+          var newInf = comp.S * pVal;
+          if (!isFinite(newInf) || newInf < 0) newInf = 0;
+          if (newInf > comp.S) newInf = comp.S;
+          var removed = removeRate * comp.I;
+          if (!isFinite(removed) || removed < 0) removed = 0;
+          if (removed > comp.I) removed = comp.I;
+          var rec = removed * recoverShare;
+          comp.S -= newInf;
+          comp.I += newInf - removed;
+          comp.R += rec;
+          comp.D += removed - rec;
+          if (comp.S < 0) comp.S = 0;
+          if (comp.I < 0) comp.I = 0;
+          totalNew += newInf;
+        }
+      }
+      if (totalNew > 0) {
+        state.totalInfectedEver += totalNew;
+        state.dna += totalNew * DNA_PER_CASE * Math.max(0, 1 + mods.dnaMult) * diff.dnaGain;
+      }
+
+      // 轮回失序：全府已愈按 0.5%/日回流易感（阎王已愈不回流）
+      if (uw.reorder) {
+        for (var ri = 0; ri < WorldData.UNDERWORLD_NODES.length; ri++) {
+          var rnode = uw.nodes[WorldData.UNDERWORLD_NODES[ri].id];
+          for (var ci2 = 1; ci2 < GHOST_CLASSES.length; ci2++) {
+            var rcomp = rnode[GHOST_CLASSES[ci2]];
+            if (rcomp.R > 0) {
+              var back = rcomp.R * UNDERWORLD_REORDER_RATE;
+              rcomp.R -= back;
+              rcomp.S += back;
+            }
+          }
+        }
+      }
+
+      var afterStats = underworldNodeStats(uw);
+      // 莲花池
+      var lotusInfo = underworldLotusRate(uw, afterStats);
+      uw.lotus = Math.min(100, uw.lotus + lotusInfo.rate);
+
+      if (uw.strike.daysLeft > 0) uw.strike.daysLeft -= 1;
+
+      // 新闻里程碑
+      for (var ni2 = 0; ni2 < WorldData.UNDERWORLD_NODES.length; ni2++) {
+        var nb2 = WorldData.UNDERWORLD_NODES[ni2];
+        if (afterStats.byId[nb2.id].ever && !startStats.byId[nb2.id].ever) {
+          announceOnce('underworldEver_' + nb2.id, nb2.name + '出现疫气。');
+        }
+      }
+      if (lotusInfo.blocks > 0) announceOnce('underworldLotusSlow', '度化受阻：十殿染疫逾重，莲花池度化渐缓。');
+      if (uw.lotus >= 25) announceOnce('underworldLotus25', '莲花池度化已行四分有一，金莲微绽。');
+      if (uw.lotus >= 50) announceOnce('underworldLotus50', '莲花池度化过半，地藏王眉目微动。');
+      if (uw.lotus >= 75) announceOnce('underworldLotus75', '莲花池金莲将放，地藏王行将苏醒。');
+
+      // 结局判定（先胜后败）
+      var allKingsEver = true;
+      for (var yi = 0; yi < uw.yanwangEver.length; yi++) {
+        if (!uw.yanwangEver[yi]) { allKingsEver = false; break; }
+      }
+      if (allKingsEver) {
+        finish('won', 'underworld_win');
+      } else if (uw.lotus >= 100) {
+        uw.lotus = 100;
+        finish('lost', 'underworld_awaken');
+      } else if (state.day >= MAX_DAYS + REALM_MAX_EXTRA_DAYS) {
+        finish('lost', 'timeout');
+      }
+    }
+
+    function getRealmInfo() {
+      if (state.phase === 'heaven' && state.heaven) {
+        var hs = state.heaven;
+        var hstats = heavenPalaceStats(hs);
+        var inc = heavenIncense(hs.incenseCount);
+        var purgeInfo = heavenPurgeRate(hs, hstats);
+        var baseInt = REALM_STRIKE_INTERVAL[state.difficulty] || REALM_STRIKE_INTERVAL.normal;
+        var weakened = hstats.byId.leibu.ever && hstats.byId.leichi.ever;
+        var palaces = [];
+        var zhenAgg = { pop: 0, S: 0, I: 0, R: 0, D: 0 };
+        var jinAgg = { pop: 0, S: 0, I: 0, R: 0, D: 0 };
+        for (var i = 0; i < WorldData.HEAVEN_PALACES.length; i++) {
+          var base = WorldData.HEAVEN_PALACES[i];
+          var info = hstats.byId[base.id];
+          var ps = hs.palaces[base.id];
+          palaces.push({
+            id: base.id, name: base.name, layer: base.layer, x: base.x, y: base.y, glyph: base.glyph,
+            eye: !!base.eye, thunder: !!base.thunder, pop: info.pop,
+            S: info.S, I: info.I, R: info.R, D: info.D, ratio: info.ratio, ever: info.ever,
+            zhen: { pop: base.zhen || 0, S: ps.zhen.S, I: ps.zhen.I, R: ps.zhen.R, D: ps.zhen.D },
+            jin: { pop: base.jin || 0, S: ps.jin.S, I: ps.jin.I, R: ps.jin.R, D: ps.jin.D },
+            daluo: { pop: base.daluo || 0, S: ps.daluo.S, I: ps.daluo.I, R: ps.daluo.R, D: ps.daluo.D }
+          });
+          zhenAgg.pop += base.zhen || 0; zhenAgg.S += ps.zhen.S; zhenAgg.I += ps.zhen.I; zhenAgg.R += ps.zhen.R; zhenAgg.D += ps.zhen.D;
+          jinAgg.pop += base.jin || 0; jinAgg.S += ps.jin.S; jinAgg.I += ps.jin.I; jinAgg.R += ps.jin.R; jinAgg.D += ps.jin.D;
+        }
+        var layers = [];
+        for (var l = 0; l < WorldData.HEAVEN_LAYERS.length; l++) {
+          var lb = WorldData.HEAVEN_LAYERS[l];
+          var ls = hstats.layers[lb.layer - 1];
+          layers.push({
+            layer: lb.layer, name: lb.name, short: lb.short, suscept: lb.suscept,
+            pop: ls.pop, I: ls.I, ratio: ls.ratio,
+            thunder: hs.thunder.layer === lb.layer && hs.thunder.daysLeft > 0
+          });
+        }
+        return {
+          realm: 'heaven',
+          day: hs.day,
+          purge: hs.purge,
+          purgeRate: purgeInfo.rate,
+          eyeHot: purgeInfo.eyeHot,
+          eyeSlow: HEAVEN_EYE_SLOW_STEP * purgeInfo.eyeHot,
+          pressure: hs.daosway ? 1 : HEAVEN_PRESSURE_LOCKED,
+          daosway: hs.daosway,
+          daluoEver: hs.daluoEver,
+          gates: hs.gates.slice(),
+          incenseCount: hs.incenseCount,
+          incenseSuscept: inc.suscept,
+          incensePurge: inc.purge,
+          incenseNext: HEAVEN_INCENSE_PERIOD - (hs.day % HEAVEN_INCENSE_PERIOD),
+          strikeTimer: hs.strikeTimer,
+          strikeInterval: baseInt * (weakened ? 2 : 1),
+          weakened: weakened,
+          thunder: { layer: hs.thunder.layer, daysLeft: hs.thunder.daysLeft },
+          strikeCount: hs.strikeCount,
+          totalPop: hstats.totalPop, totalS: hstats.totalS, totalI: hstats.totalI, totalR: hstats.totalR, totalD: hstats.totalD,
+          ratio: hstats.ratio,
+          palaces: palaces,
+          layers: layers,
+          classes: {
+            zhen: zhenAgg,
+            jin: jinAgg,
+            daluo: {
+              pop: 1, S: hs.palaces.daluo.daluo.S, I: hs.palaces.daluo.daluo.I,
+              R: hs.palaces.daluo.daluo.R, D: hs.palaces.daluo.daluo.D,
+              ever: hs.daluoEver, name: '昊天'
+            }
+          }
+        };
+      }
+      if (state.phase === 'underworld' && state.underworld) {
+        var uw = state.underworld;
+        var ustats = underworldNodeStats(uw);
+        var lot = underworldLotusRate(uw, ustats);
+        var baseInt2 = REALM_STRIKE_INTERVAL[state.difficulty] || REALM_STRIKE_INTERVAL.normal;
+        var wk = uw.yanwangEver[0] && uw.yanwangEver[9];
+        var nodes = [];
+        var agg = {};
+        for (var c0 = 0; c0 < GHOST_CLASSES.length; c0++) agg[GHOST_CLASSES[c0]] = { pop: 0, S: 0, I: 0, R: 0, D: 0 };
+        for (var ni = 0; ni < WorldData.UNDERWORLD_NODES.length; ni++) {
+          var nb = WorldData.UNDERWORLD_NODES[ni];
+          var ninfo = ustats.byId[nb.id];
+          var nps = uw.nodes[nb.id];
+          var nEntry = {
+            id: nb.id, name: nb.name, short: nb.short, kind: nb.kind, hall: nb.hall || 0, king: nb.king || '',
+            x: nb.x, y: nb.y, glyph: nb.glyph, suscept: nb.suscept, azure: !!nb.azure,
+            labelPos: nb.labelPos || 'right', dizang: nb.dizang || 0,
+            pop: ninfo.pop, S: ninfo.S, I: ninfo.I, R: ninfo.R, D: ninfo.D, ratio: ninfo.ratio, ever: ninfo.ever
+          };
+          for (var ci3 = 0; ci3 < GHOST_CLASSES.length; ci3++) {
+            var ck = GHOST_CLASSES[ci3];
+            var cp = nps[ck];
+            nEntry[ck] = { pop: nb[ck] || 0, S: cp.S, I: cp.I, R: cp.R, D: cp.D };
+            agg[ck].pop += nb[ck] || 0;
+            agg[ck].S += cp.S; agg[ck].I += cp.I; agg[ck].R += cp.R; agg[ck].D += cp.D;
+          }
+          nodes.push(nEntry);
+        }
+        var halls = [];
+        for (var hi = 0; hi < ustats.halls.length; hi++) {
+          var hb = ustats.halls[hi].base;
+          var hinfo = ustats.halls[hi].info;
+          halls.push({
+            id: hb.id, hall: hb.hall, name: hb.name, short: hb.short, king: hb.king,
+            pop: hinfo.pop, I: hinfo.I, ratio: hinfo.ratio, ever: hinfo.ever,
+            yanwangEver: uw.yanwangEver[hb.hall - 1],
+            hot: hinfo.ratio >= UNDERWORLD_LOTUS_HOT_RATIO
+          });
+        }
+        return {
+          realm: 'underworld',
+          day: uw.day,
+          lotus: uw.lotus,
+          lotusRate: lot.rate,
+          lotusBlocks: lot.blocks,
+          lotusSlow: lot.slow,
+          hotHalls: ustats.hotHalls,
+          zhenhunCount: ustats.zhenhunCount,
+          zhenhunForce: Math.pow(UNDERWORLD_ZHENHUN_FORCE, ustats.zhenhunCount),
+          zhenhunLotus: lot.zhenhunLotus,
+          doors: uw.doors.slice(),
+          backdoor: uw.backdoor,
+          reorder: uw.reorder,
+          yanwangEver: uw.yanwangEver.slice(),
+          yanwangEverCount: 10 - ustats.zhenhunCount,
+          strikeTimer: uw.strikeTimer,
+          strikeInterval: baseInt2 * (wk ? 2 : 1),
+          weakened: wk,
+          strike: { node: uw.strike.node, daysLeft: uw.strike.daysLeft },
+          strikeCount: uw.strikeCount,
+          totalPop: ustats.totalPop, totalS: ustats.totalS, totalI: ustats.totalI, totalR: ustats.totalR, totalD: ustats.totalD,
+          ratio: ustats.ratio,
+          nodes: nodes,
+          halls: halls,
+          classes: {
+            yanwang: agg.yanwang,
+            panguan: agg.panguan,
+            yinchai: agg.yinchai,
+            guizu: agg.guizu,
+            dizang: { pop: 1, awake: state.ending === 'underworld_awaken' }
+          }
+        };
+      }
+      return null;
+    }
+
     // 每日演化：本地 SIRD + 三属性 + 升级修正 + 跨地区播散 + DNA 收入
     function tick() {
-      if (state.status !== 'playing' || state.phase !== 'mortal') return;
+      if (state.status !== 'playing') return;
+      if (state.phase === 'heaven') { tickHeaven(); return; }
+      if (state.phase === 'underworld') { tickUnderworld(); return; }
+      if (state.phase !== 'mortal') return;
       state.day += 1;
       var diff = currentDifficulty();
       var attrs = state.attributes;
@@ -1767,9 +2770,54 @@
       waiveBoon: waiveBoon,
       stashBoon: stashBoon,
       computeQi: function (meta) { return computeQiSettlement(state, meta); },
-      markQiSettled: markQiSettled
+      markQiSettled: markQiSettled,
+      getRealmInfo: getRealmInfo
     };
   }
+
+  var REALM_RULES = {
+    betaMult: REALM_BETA_MULT,
+    gammaMult: REALM_GAMMA_MULT,
+    alphaMult: REALM_ALPHA_MULT,
+    neighborCarry: REALM_NEIGHBOR_CARRY,
+    spreadDiff: REALM_SPREAD_DIFF,
+    purgeDiff: REALM_PURGE_DIFF,
+    strikeInterval: REALM_STRIKE_INTERVAL,
+    baseDays: REALM_BASE_DAYS,
+    gateOpen: REALM_GATE_OPEN,
+    gateClose: REALM_GATE_CLOSE,
+    strikeReduce: REALM_STRIKE_REDUCE,
+    strikeSuppress: REALM_STRIKE_SUPPRESS,
+    strikeDays: REALM_STRIKE_DAYS,
+    winQiMult: REALM_WIN_QI_MULT,
+    maxExtraDays: REALM_MAX_EXTRA_DAYS,
+    heaven: {
+      layers: WorldData.HEAVEN_LAYERS,
+      immortalSuscept: HEAVEN_IMMORTAL_SUSCEPT,
+      daoswayRatio: HEAVEN_DAOSWAY_RATIO,
+      daoswayLayers: HEAVEN_DAOSWAY_LAYERS,
+      pressureLocked: HEAVEN_PRESSURE_LOCKED,
+      purgeBonusLocked: HEAVEN_PURGE_BONUS_LOCKED,
+      incensePeriod: HEAVEN_INCENSE_PERIOD,
+      incenseSuscept: HEAVEN_INCENSE_SUSCEPT,
+      incenseSusceptCap: HEAVEN_INCENSE_SUSCEPT_CAP,
+      incensePurge: HEAVEN_INCENSE_PURGE,
+      incensePurgeFloor: HEAVEN_INCENSE_PURGE_FLOOR,
+      eyeHotRatio: HEAVEN_EYE_HOT_RATIO,
+      eyeSlowStep: HEAVEN_EYE_SLOW_STEP
+    },
+    underworld: {
+      ghostSuscept: GHOST_SUSCEPT,
+      lotusHotRatio: UNDERWORLD_LOTUS_HOT_RATIO,
+      lotusHotHalls: UNDERWORLD_LOTUS_HOT_HALLS,
+      lotusSlowStep: UNDERWORLD_LOTUS_SLOW_STEP,
+      lotusSlowMax: UNDERWORLD_LOTUS_SLOW_MAX,
+      zhenhunForce: UNDERWORLD_ZHENHUN_FORCE,
+      zhenhunLotus: UNDERWORLD_ZHENHUN_LOTUS,
+      reorderRatio: UNDERWORLD_REORDER_RATIO,
+      reorderRate: UNDERWORLD_REORDER_RATE
+    }
+  };
 
   return {
     createRng: createRng,
@@ -1801,6 +2849,7 @@
     META_MODIFIER_KEYS: META_MODIFIER_KEYS,
     CULTIVATION_ENTRY_P0: CULTIVATION_ENTRY_P0,
     CULTIVATION_ENTRY_MAX: CULTIVATION_ENTRY_MAX,
+    REALM_RULES: REALM_RULES,
     constants: {
       BASE_BETA: BASE_BETA,
       BASE_RECOVERY: BASE_RECOVERY,
@@ -1834,6 +2883,7 @@
       META_MODIFIER_KEYS: META_MODIFIER_KEYS,
       CULTIVATION_ENTRY_P0: CULTIVATION_ENTRY_P0,
       CULTIVATION_ENTRY_MAX: CULTIVATION_ENTRY_MAX,
+      REALM_RULES: REALM_RULES,
       PATHOGEN_NAME_MAX: PATHOGEN_NAME_MAX,
       CULTIVATION_THRESHOLDS: CULTIVATION_THRESHOLDS,
       REALM_SUSCEPTIBILITY: REALM_SUSCEPTIBILITY,
