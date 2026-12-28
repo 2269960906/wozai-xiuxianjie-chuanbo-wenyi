@@ -239,7 +239,7 @@ node tools/e2e/exttest.cjs      # 商店/仓库/机缘层/人界独尊
 - M6 3D / 真实世界地图：已定**不做**（2D 虚构世界）。
 - REA 从 6.7.0 升级 7.x 属可选待办（当前环境 Node 已满足，升级需刷新 Qoder MCP，非游戏任务）。
 - 发布面：`v1.0.0` Release 早于 `633331d`，若需要让下载 zip 也含最新网状技能树、三界修复与 2026-12-28 数值/体验修复，需新发版本（如 `v1.0.1`）并上传新 zip。
-- 2026-12-28 本地改动待用户确认后提交 / 推送 / 同步 gh-pages；仓库根目录整理方案（移动 AGENTS.md/HANDOFF.md/spark-output/vibe_images 等、LICENSE 选型）已提交方案，待用户拍板，未动手。
+- 2026-12-28：本轮修复已提交 `fdf13d2` 并推送 `main`、同步 `gh-pages`；根目录整理按建议不移动目录（README/HANDOFF 顶部已补仓库结构说明）；许可已定稿：代码 MIT（`LICENSE`）+ 原创内容保留所有权利 + 字体 OFL 1.1（`NOTICE`、`wozai-xiuxianjie-chuanbo-wenyi/fonts/OFL.txt`）；并行会话的界面 revamp 改动仍留在本地未提交。
 - 归档：`design/assets-scheme-c.bak/`、`design/world-map-scheme-c.bak.jpg`、`design/realm-concepts/ink-world-base-flat-patch.bak.png`、`vibe_images/corner_*`、`vibe_images/split_*` 是历史备份/拆图，已随「全部同步云端」归档进仓库，运行时不引用。
 
 ---

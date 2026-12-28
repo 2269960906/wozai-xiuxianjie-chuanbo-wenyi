@@ -1,0 +1,48 @@
+# NOTICE
+
+《我在修仙界传播瘟疫》（wozai-xiuxianjie-chuanbo-wenyi）
+Copyright (c) 2026 2269960906
+
+本仓库采用分层许可，不同类别的内容适用不同条款：
+
+## 1. 程序源代码 —— MIT License
+
+以下内容适用仓库根目录的 [LICENSE](./LICENSE)（MIT）：
+
+- `wozai-xiuxianjie-chuanbo-wenyi/index.html`、`preview-omens.html` 及 `src/` 下的 HTML / CSS / JavaScript
+- `wozai-xiuxianjie-chuanbo-wenyi/tests/`、`wozai-xiuxianjie-chuanbo-wenyi/tools/` 下的测试与脚本
+- 根目录 `tools/` 与 `design/` 下的构建、预处理与回归脚本
+- `spark-output/` 中的看板生成脚本（其生成物中的文字与视觉内容仍按下节处理）
+
+你可以自由使用、修改、分发这些代码（须保留版权与许可声明）。
+
+## 2. 原创内容与美术资产 —— 保留所有权利
+
+以下内容**不**适用 MIT 许可，著作权归项目作者所有，全部权利保留；未经书面许可，不得复制、再分发、修改、商用或以其他方式使用：
+
+- 游戏名称、地区 / 境界 / 升级 / 机缘 / 事件 / 结局的名称与全部文案
+- 地图、徽记、结局插画、启动与主菜单插画等美术资产（`assets/`、`design/board-assets/`、`design/realm-concepts/`、`design/world-map-src.png`、`vibe_images/` 等）
+- 设计文档、交接文档、调研文档及其他非代码文本（`AGENTS.md`、`HANDOFF.md`、`README.md`、`docs/`、`design/` 中的说明与设计令牌等）
+- 游戏内程序化音频的曲目与编曲设计（其实现代码本身适用 MIT；使用该代码产生的音乐作品属于本项目内容，保留所有权利）
+
+> 说明：`spark-output/`、`design/` 中包含的看板 HTML 与视觉素材同样属于本项目原创内容，适用保留所有权利条款。
+
+## 3. 第三方字体 —— SIL Open Font License 1.1
+
+`wozai-xiuxianjie-chuanbo-wenyi/fonts/` 下的 4 个 woff2 子集，以及 `design/font-tools/originals/` 下的源字体文件，来自以下开源字体，均以 **SIL Open Font License 1.1** 授权，并非本项目原创；本项目仅按页面用字做了字形子集化：
+
+| 字体 | 版权声明 |
+| --- | --- |
+| LXGW WenKai（落霞孤鹜文楷） | Copyright 2021-2024 LXGW (https://github.com/lxgw/LxgwWenKai)；Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee) |
+| Ma Shan Zheng（马善政毛笔楷书） | Copyright 2018 The MaShanZheng Project Authors (https://github.com/googlefonts/mashanzheng) |
+| Noto Sans SC（思源黑体） | (c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. |
+
+字体许可全文见 [wozai-xiuxianjie-chuanbo-wenyi/fonts/OFL.txt](./wozai-xiuxianjie-chuanbo-wenyi/fonts/OFL.txt)，亦可在 https://openfontlicense.org 获取。字体文件本身不得单独出售，衍生字体须继续以 OFL 1.1 发布；本项目中的字体子集仅随网页使用，不作为独立字体发布或出售。
+
+## 4. 第三方依赖
+
+`design/font-tools/node_modules/` 中的开发期依赖（fontkit、subset-font 等）未纳入版本库，各自遵循其原有许可；运行游戏本身不依赖任何第三方库或网络资源。
+
+## 5. 询问
+
+如需商用授权、二次分发或对许可范围有疑问，请通过仓库 Issues 联系作者。

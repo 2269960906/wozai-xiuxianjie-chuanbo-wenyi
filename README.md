@@ -11,7 +11,7 @@
 - **纯原生实现**：原生 HTML / CSS / JS + Canvas 2D，零外部依赖、零构建步骤、零网络请求
 - **双击即玩**：直接打开 `wozai-xiuxianjie-chuanbo-wenyi/index.html`
 - **桌面与移动端均可**：适配 1920 / 1366 / 390 宽度与触屏操作
-- **全部内容原创**：名称、数值、文案、美术、字体子集与音频合成均为本项目自制
+- **原创实现**：名称、数值、文案、美术与音频合成均为本项目自制；仅网页字体子集由 SIL OFL 1.1 开源字体按用字裁剪（见 [NOTICE](./NOTICE)）
 
 > **仓库结构**：运行目录为 `wozai-xiuxianjie-chuanbo-wenyi/`（双击其中的 `index.html` 即玩，`gh-pages` 也只发布该目录）；根目录其余文件与目录（`AGENTS.md`、`HANDOFF.md`、`docs/`、`design/`、`spark-output/`、`tools/`、`vibe_images/`）为开发、设计与交接资料，不参与线上试玩。
 
@@ -111,4 +111,12 @@ node tools/balance-sim.mjs 200        # 平衡模拟：每档每界 200 局，�
 
 ## 原创声明
 
-本项目为**独立原创实现**：玩法机制参考公开的疫情模拟与策略推演类型，但全部代码、数值、文案、名称、美术、字体子集与音频均为自制；不包含、不复制任何商业游戏（包括但不限于 Plague Inc. / 瘟疫公司）的代码、素材、商标或受版权保护的表达。仓库内所有游戏内容仅作为原创作品发布与交流使用。
+本项目为**独立原创实现**：玩法机制参考公开的疫情模拟与策略推演类型，但全部代码、数值、文案、名称、美术与音频均为自制；不包含、不复制任何商业游戏（包括但不限于 Plague Inc. / 瘟疫公司）的代码、素材、商标或受版权保护的表达。仓库内所有游戏内容仅作为原创作品发布与交流使用。网页字体子集由 SIL OFL 1.1 授权字体裁剪（LXGW WenKai / Ma Shan Zheng / Noto Sans SC），非本项目原创，详见 [NOTICE](./NOTICE)。
+
+## 许可
+
+- **程序源代码**：MIT License（见 [LICENSE](./LICENSE)）
+- **游戏名称、文案、美术、设计文档等原创内容**：保留所有权利，未经书面许可不得复制、再分发或商用
+- **第三方字体**（`fonts/` 子集与 `design/font-tools/originals/` 源字体）：SIL Open Font License 1.1（见 [NOTICE](./NOTICE) 与 [fonts/OFL.txt](./wozai-xiuxianjie-chuanbo-wenyi/fonts/OFL.txt)）
+
+分层范围与第三方声明以 [NOTICE](./NOTICE) 为准。
