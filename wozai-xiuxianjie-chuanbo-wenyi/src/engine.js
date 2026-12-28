@@ -9,7 +9,12 @@
   var BASE_BETA = 0.55;          // 基准传播率
   var BASE_RECOVERY = 0.11;      // 基准康复率
   var BASE_DEATH = 0.09;         // 基准死亡率系数
-  var DNA_PER_CASE = 2e-6;       // 每新增 1 例感染的 DNA 收入
+  var DNA_PER_CASE = 2e-6;       // 旧版每新增 1 例感染的 DNA 收入（v7 起改用下方分段曲线，仅导出兼容保留）
+  var DNA_TRICKLE_BASE = 0.15;   // DNA 保底滴流：每日基础值（不依赖新增病例，前期每数日可见 +1）
+  var DNA_TRICKLE_DAY = 0.005;   // DNA 保底滴流随天数增长
+  var DNA_TRICKLE_CAP = 1.2;     // DNA 保底滴流上限
+  var DNA_CASE_MAX = 4.5;        // 新增病例带来的 DNA 日上限（边际递减）
+  var DNA_CASE_HALF = 350000;    // 半饱和新增病例数（达此值时拿到上限的一半）
   var START_DNA = 15;            // 开局 DNA
   var START_INFECTED = 10;
   var SEED_MIN = 2;              // 跨地区播散时的最少输入病例
@@ -26,8 +31,10 @@
   var AWARENESS_TARGET_I = 900;         // 在感人群比例 -> 警觉目标
   var AWARENESS_TARGET_D = 4500;        // 累计死亡比例 -> 警觉目标
   var AWARENESS_APPROACH = 0.035;       // 每日向目标警觉靠拢的比例
-  var CURE_START_AWARENESS = 35;        // 警觉达到该值启动联合解药研究
-  var CURE_BASE_RATE = 4.8;            // 解药基础日进度（百分点/天）
+  var CURE_START_AWARENESS = 20;        // 警觉达到该值启动联合解药研究
+  var CURE_WAKE_I_RATIO = 0.003;        // 现存感染率（占全球人口）达到该值，疫情再难遮掩，联合解药被迫启动
+  var CURE_WAKE_D_RATIO = 0.001;        // 或病亡率（占全球人口）达到该值，同样触发启动
+  var CURE_BASE_RATE = 2.0;             // 解药基础日进度（百分点/天）
   var SAVE_VERSION = 7;                 // 存档格式版本（v2 含修士、v3 含机缘、v4 含商品扩展、v5 含天庭九重天与地府十殿、v6 含逐境界异象记录、v7 含网状技能树完整前置）
   var LEGACY_SAVE_VERSION = 1;          // 可兼容载入的最旧存档版本
   var LEGACY_SAVE_VERSIONS = [1, 2, 3, 4, 5, 6]; // 所有可兼容载入的旧版存档版本
@@ -45,6 +52,7 @@
   var BOON_REROLLS = (BoonData && BoonData.REROLLS_PER_OPTION) ? BoonData.REROLLS_PER_OPTION : 1;
   var BOON_STASH_MAX = (BoonData && BoonData.STASH_MAX) ? BoonData.STASH_MAX : 3;
   var BOON_WAIVE_BASE = (BoonData && BoonData.WAIVE_BASE) ? BoonData.WAIVE_BASE : 2;
+  var BOON_COOLDOWN_DAYS = 15;          // 两次机缘临身的最小间隔（天）；期间达成的里程碑合并到下一次
 
   // §5.8A2 灵气结算（初版公式，可调）：结局 + 曾染疫地区数 + 剩余天数 + 难度 + 首胜成就
   var QI_SETTLE = {
@@ -56,7 +64,8 @@
 
   // M4：难度、随机事件、新闻与结局
   var MAX_DAYS = 1000;                  // 超出时限（天）
-  var WIN_DEATH_RATIO = 0.25;           // 旧版「全球肃清」死亡比例阈值（v7 起全境染疫即入三界抉择，仅旧档兼容保留）
+  var WIN_DEATH_RATIO = 0.25;           // 进入三界抉择的病亡率门槛（与累计感染率门槛二选一；旧版曾用于直接判肃清）
+  var CHOICE_CUM_RATIO = 0.5;           // 进入三界抉择的累计感染率门槛（累计新增感染 / 全球人口）
   var EVENT_START_DAY = 8;              // 最早可能出现随机事件的天数
   var EVENT_CHANCE = 0.045;             // 冷却结束后每日触发概率
   var EVENT_COOLDOWN = 10;              // 两次事件的最小间隔天数
@@ -153,7 +162,7 @@
     },
     mortal_end: {
       id: 'mortal_end', status: 'won', label: '胜利', title: '人界独尊',
-      text: '疫病遍染诸域，人界尽归疫病统治。疫旗止步云阶，不再上行下探，此界从此独尊。'
+      text: '人界诸域尽染，疫气已成大势。你选择留驻人界，不再上行云阶、下探幽冥，此界从此独尊。'
     },
     cure: {
       id: 'cure', status: 'lost', label: '失败', title: '解药问世',
@@ -741,6 +750,14 @@
     if (!isInteger(s.rngState) || s.rngState <= 0 || s.rngState > 0xFFFFFFFF) saveFail('随机数状态无效');
     if (!isInteger(s.eventRngState) || s.eventRngState <= 0 || s.eventRngState > 0xFFFFFFFF) saveFail('事件随机数状态无效');
     if (!isFiniteNumber(s.dna) || s.dna < 0) saveFail('DNA 数值无效');
+    var dnaLastGain = s.dnaLastGain === undefined ? 0 : s.dnaLastGain;
+    if (!isFiniteNumber(dnaLastGain) || dnaLastGain < 0) saveFail('DNA 日收入无效');
+    var awarenessDelta = s.awarenessDelta === undefined ? 0 : s.awarenessDelta;
+    if (!isFiniteNumber(awarenessDelta) || Math.abs(awarenessDelta) > 100) saveFail('警觉日变化无效');
+    var awarenessNewsDay = s.awarenessNewsDay === undefined ? -999 : s.awarenessNewsDay;
+    if (!isInteger(awarenessNewsDay) || awarenessNewsDay < -999 || awarenessNewsDay > maxDay) saveFail('警觉快报天数无效');
+    var boonNextDay = s.boonNextDay === undefined ? -999 : s.boonNextDay;
+    if (!isInteger(boonNextDay) || boonNextDay < -999 || boonNextDay > maxDay + 10000) saveFail('机缘冷却天数无效');
 
     if (s.status !== 'playing' && s.status !== 'won' && s.status !== 'lost') saveFail('游戏状态无效');
     var ending = s.ending === undefined ? null : s.ending;
@@ -758,6 +775,8 @@
     if (startRegion !== null && (typeof startRegion !== 'string' || !WorldData.byId[startRegion])) saveFail('起始地区无效');
     var pathogenName = typeof s.pathogenName === 'string' ? s.pathogenName.slice(0, PATHOGEN_NAME_MAX) : '';
 
+    var mortalEverTotal = (s.mortalEverTotal === undefined || s.mortalEverTotal === null) ? null : s.mortalEverTotal;
+    if (mortalEverTotal !== null && (!isFiniteNumber(mortalEverTotal) || mortalEverTotal < 0)) saveFail('人界累计感染数无效');
     if (!isFiniteNumber(s.totalInfectedEver) || s.totalInfectedEver < 0) saveFail('累计感染数无效');
     if (!isFiniteNumber(s.awareness) || s.awareness < 0 || s.awareness > 100) saveFail('警觉数值无效');
     if (!isFiniteNumber(s.cureProgress) || s.cureProgress < 0 || s.cureProgress > 100) saveFail('解药进度无效');
@@ -1169,6 +1188,7 @@
       boons: boons,
       boonMilestones: boonMilestones,
       boonOffer: boonOffer,
+      boonNextDay: boonNextDay,
       boonStash: boonStash,
       boonStashMax: boonStashMax,
       boonRerollBonus: boonRerollBonus,
@@ -1181,8 +1201,13 @@
       qiSettled: qiSettled,
       pathogenName: pathogenName,
       dna: s.dna,
+      dnaLastGain: dnaLastGain,
       totalInfectedEver: s.totalInfectedEver,
+      // 人界累计感染（进入两界后冻结）；旧档缺该字段时按当前累计回填
+      mortalEverTotal: mortalEverTotal === null ? s.totalInfectedEver : mortalEverTotal,
       awareness: s.awareness,
+      awarenessDelta: awarenessDelta,
+      awarenessNewsDay: awarenessNewsDay,
       cureProgress: s.cureProgress,
       cureStarted: cureStarted,
       cureStartDay: cureStartDay,
@@ -1268,6 +1293,7 @@
       boons: [],
       boonMilestones: [],
       boonOffer: null,
+      boonNextDay: -999,
       boonStash: [],
       boonStashMax: BOON_STASH_MAX + (bonuses.boonStashMax || 0),
       boonRerollBonus: bonuses.boonRerollPlus || 0,
@@ -1280,8 +1306,12 @@
       qiSettled: false,
       pathogenName: '',
       dna: startDna,
+      dnaLastGain: 0,
       totalInfectedEver: 0,
+      mortalEverTotal: 0,
       awareness: 0,
+      awarenessDelta: 0,
+      awarenessNewsDay: -999,
       cureProgress: 0,
       cureStarted: false,
       cureStartDay: null,
@@ -1341,7 +1371,8 @@
     function enterChoice() {
       if (state.phase !== 'mortal') return;
       state.phase = 'choice';
-      pushNews(state.day, 'milestone', '人界诸域尽染疫气，人界已归疫病统治——可攻天庭，或入地府。');
+      var gr = globalRatios();
+      pushNews(state.day, 'milestone', '人界诸域尽染，累计感染 ' + (gr.cumRatio * 100).toFixed(1) + '%、病亡 ' + (gr.dRatio * 100).toFixed(1) + '%——可攻天庭，或入地府，亦可留驻人界。');
     }
 
     function chooseRealm(realm) {
@@ -1487,6 +1518,7 @@
       r.S -= initial;
       r.infectedEver = true;
       state.totalInfectedEver += initial;
+      state.mortalEverTotal = state.totalInfectedEver;
       return true;
     }
 
@@ -1538,6 +1570,7 @@
               target.infectedEver = true;
               targetName = target.name;
               state.totalInfectedEver += cases;
+              state.mortalEverTotal = state.totalInfectedEver;
             }
           }
         }
@@ -1546,7 +1579,18 @@
         state.timedEvents.push({ eventId: ev.id, daysLeft: ev.duration });
         recomputeModifiers();
       }
+      var deltaNotes = [];
+      if (ev.instant) {
+        if (ev.instant.dna) deltaNotes.push('DNA ' + (ev.instant.dna > 0 ? '+' : '') + ev.instant.dna);
+        if (ev.instant.awareness) {
+          deltaNotes.push('警觉 ' + (ev.instant.awareness > 0 ? '+' : '') + ev.instant.awareness);
+          state.awarenessNewsDay = state.day;
+        }
+        if (ev.instant.cureProgress) deltaNotes.push('解药进度 ' + (ev.instant.cureProgress > 0 ? '+' : '') + ev.instant.cureProgress + '%');
+        if (ev.instant.seedCases && targetName) deltaNotes.push('播散至' + targetName);
+      }
       var text = ev.news.replace('{region}', targetName || '某地');
+      if (deltaNotes.length) text += '（' + deltaNotes.join('，') + '）';
       state.lastEventDay = state.day;
       state.lastEventId = ev.id;
       state.eventLog.push({ day: state.day, id: ev.id, name: ev.name, tone: ev.tone, text: text, desc: ev.desc || '' });
@@ -1713,7 +1757,10 @@
 
     function clearOfferRef(ref) {
       if (ref.isStash) state.boonStash.splice(ref.index, 1);
-      else state.boonOffer = null;
+      else {
+        state.boonOffer = null;
+        state.boonNextDay = state.day + BOON_COOLDOWN_DAYS;
+      }
     }
 
     // 刷新单张卡：每张卡每轮限 1 次，不消耗放弃机会，不与本次已有选项重复
@@ -1785,6 +1832,7 @@
       }
       state.boonStash.push(state.boonOffer);
       state.boonOffer = null;
+      state.boonNextDay = state.day + BOON_COOLDOWN_DAYS;
       pushNews(state.day, 'boon', '机缘暂存待择（' + state.boonStash.length + '/' + stashCap + '）。');
       return { ok: true, count: state.boonStash.length };
     }
@@ -2018,10 +2066,10 @@
           }
         }
       }
-      if (totalNew > 0) {
-        state.totalInfectedEver += totalNew;
-        state.dna += totalNew * DNA_PER_CASE * Math.max(0, 1 + mods.dnaMult) * diff.dnaGain;
-      }
+      if (totalNew > 0) state.totalInfectedEver += totalNew;
+      var realmDnaGain = dnaDailyGain(totalNew, state.day, mods, diff);
+      state.dna += realmDnaGain;
+      state.dnaLastGain = realmDnaGain;
 
       // 周天净世
       var afterStats = heavenPalaceStats(hs);
@@ -2263,10 +2311,10 @@
           totalNew += newInf;
         }
       }
-      if (totalNew > 0) {
-        state.totalInfectedEver += totalNew;
-        state.dna += totalNew * DNA_PER_CASE * Math.max(0, 1 + mods.dnaMult) * diff.dnaGain;
-      }
+      if (totalNew > 0) state.totalInfectedEver += totalNew;
+      var realmDnaGain = dnaDailyGain(totalNew, state.day, mods, diff);
+      state.dna += realmDnaGain;
+      state.dnaLastGain = realmDnaGain;
 
       // 轮回失序：全府已愈按 0.5%/日回流易感（阎王已愈不回流）
       if (uw.reorder) {
@@ -2465,6 +2513,26 @@
     }
 
     // 每日演化：本地 SIRD + 三属性 + 升级修正 + 跨地区播散 + DNA 收入
+    // DNA 日收入 = 保底滴流（随天数缓升）+ 新增病例收入（半饱和、边际递减，后期封顶），再乘 dnaMult 与难度
+    function dnaDailyGain(totalNew, day, mods, diff) {
+      var trickle = Math.min(DNA_TRICKLE_CAP, DNA_TRICKLE_BASE + DNA_TRICKLE_DAY * Math.max(0, day));
+      var caseGain = totalNew > 0 ? DNA_CASE_MAX * totalNew / (totalNew + DNA_CASE_HALF) : 0;
+      return (trickle + caseGain) * Math.max(0, 1 + mods.dnaMult) * diff.dnaGain;
+    }
+
+    function globalRatios() {
+      var si = 0, sd = 0;
+      for (var i = 0; i < state.regions.length; i++) {
+        si += state.regions[i].I;
+        sd += state.regions[i].D;
+      }
+      return {
+        sumI: si, sumD: sd,
+        iRatio: si / WORLD_POP, dRatio: sd / WORLD_POP,
+        cumRatio: state.totalInfectedEver / WORLD_POP
+      };
+    }
+
     function tick() {
       if (state.status !== 'playing') return;
       if (state.phase === 'heaven') { tickHeaven(); return; }
@@ -2571,12 +2639,14 @@
         totalNew += cases;
       }
 
-      if (totalNew > 0) {
-        state.totalInfectedEver += totalNew;
-        state.dna += totalNew * DNA_PER_CASE * Math.max(0, 1 + mods.dnaMult) * diff.dnaGain;
-      }
+      if (totalNew > 0) state.totalInfectedEver += totalNew;
+      state.mortalEverTotal = state.totalInfectedEver;
+      var dnaGain = state.startRegion ? dnaDailyGain(totalNew, state.day, mods, diff) : 0;
+      state.dna += dnaGain;
+      state.dnaLastGain = dnaGain;
 
       // ---- M3：全球警觉 / 地区防疫与口岸关闭 / 联合解药 ----
+      var awarenessBefore = state.awareness;
       var sumI = 0, sumD = 0, infectedRegions = 0;
       for (var a = 0; a < state.regions.length; a++) {
         var reg = state.regions[a];
@@ -2593,6 +2663,20 @@
       targetAwareness = Math.min(100, targetAwareness * diff.awarenessMult);
       state.awareness += (targetAwareness - state.awareness) * AWARENESS_APPROACH;
       if (state.awareness < 0.01) state.awareness = 0;
+
+      // 警觉快报：升降都说明原因（事件导致的瞬时变化由事件快报说明；自然涨落按整点变化或每 5 日播报一次）
+      var awBeforeRounded = Math.round(awarenessBefore);
+      var awAfterRounded = Math.round(state.awareness);
+      if (awBeforeRounded !== awAfterRounded && state.awarenessNewsDay !== state.day &&
+          (awAfterRounded < awBeforeRounded || state.day - state.awarenessNewsDay >= 5)) {
+        state.awarenessNewsDay = state.day;
+        var awDiff = state.awareness - awarenessBefore;
+        if (awDiff < 0) {
+          pushNews(state.day, 'milestone', '警觉回落至 ' + awAfterRounded + '（' + awDiff.toFixed(1) + '）：现存疫者减少，各地渐生懈怠。');
+        } else {
+          pushNews(state.day, 'milestone', '疫情影响扩大，全球警觉升至 ' + awAfterRounded + '（日增 +' + awDiff.toFixed(1) + '）：现存感染 ' + (sumI / WORLD_POP * 100).toFixed(2) + '%，病亡 ' + (sumD / WORLD_POP * 100).toFixed(2) + '%。');
+        }
+      }
 
       // 地区防疫等级（1 关空运、2 加关海运、3 加关陆路），只升不降
       // 警觉单独最高只能把未染疫地区推到 1 级（关闭空运），2/3 级需要本地疫情压力
@@ -2613,15 +2697,24 @@
         }
       }
 
-      // 联合解药：警觉达到门槛且有活跃疫情时启动，进度受严重性、感染地区数、警觉与反制升级影响
-      if (!state.cureStarted && state.awareness >= CURE_START_AWARENESS && infectedRegions > 0) {
-        state.cureStarted = true;
-        state.cureStartDay = state.day;
+      // 联合解药：警觉达到门槛，或疫情规模（现存感染率 / 病亡率）已难遮掩时启动；
+      // 进度受严重性、感染地区数、警觉与反制升级影响，日增速平滑可预期
+      if (!state.cureStarted && infectedRegions > 0) {
+        var wakeReason = '';
+        if (state.awareness >= CURE_START_AWARENESS) wakeReason = '警觉 ' + Math.round(state.awareness) + ' 已达门槛';
+        else if (sumI / WORLD_POP >= CURE_WAKE_I_RATIO) wakeReason = '现存感染率 ' + (sumI / WORLD_POP * 100).toFixed(2) + '% 已难遮掩';
+        else if (sumD / WORLD_POP >= CURE_WAKE_D_RATIO) wakeReason = '病亡率 ' + (sumD / WORLD_POP * 100).toFixed(2) + '% 已惊动天下';
+        if (wakeReason) {
+          state.cureStarted = true;
+          state.cureStartDay = state.day;
+          state.newsSeen.cureStart = true;
+          pushNews(state.day, 'milestone', '联合丹阁正式启动解药研究（' + wakeReason + '）。');
+        }
       }
       if (state.cureStarted) {
-        var sevFactor = 0.4 + Math.min(2, sev) * 0.9;
-        var regionFactor = 0.35 + 0.65 * Math.min(1, infectedRegions / 15);
-        var awarenessFactor = 0.8 + Math.min(100, state.awareness) / 250;
+        var sevFactor = 0.45 + Math.min(2, sev) * 0.75;
+        var regionFactor = 0.45 + 0.55 * Math.min(1, infectedRegions / 18);
+        var awarenessFactor = 0.75 + Math.min(100, state.awareness) / 220;
         var slowFactor = Math.max(0.2, 1 - mods.cureSlow);
         state.cureDaily = CURE_BASE_RATE * sevFactor * regionFactor * awarenessFactor * slowFactor * diff.cureMult;
         state.cureProgress += state.cureDaily;
@@ -2666,6 +2759,7 @@
 
       // §5.8A3：修士修行推进（在 SIRD 与事件之后，使用当日疫情状态）
       var cultResult = advanceCultivators(diff);
+      state.awarenessDelta = state.awareness - awarenessBefore;
 
       // 事件后重算全局状态，供新闻与结局判定使用
       var endI = 0, endD = 0, everCount = 0;
@@ -2681,7 +2775,7 @@
 
       // ---- M4：新闻播报（里程碑类新闻只播报一次） ----
       if (everCount >= 2) announceOnce('firstSpread', '疫气沿航线传出零号疫区，第二个地区出现病例。');
-      if (endD >= 1) announceOnce('firstDeath', '首例病亡出现，世人始知此疫凶险。');
+      if (Math.round(endD) >= 1) announceOnce('firstDeath', '首例病亡出现，世人始知此疫凶险。');
       if (state.totalInfectedEver >= 1e4) announceOnce('inf10k', '累计感染破万，各地医馆人满为患。');
       if (state.totalInfectedEver >= 1e6) announceOnce('inf1m', '累计感染破百万，瘟疫已非一城一郡之事。');
       if (state.totalInfectedEver >= 1e7) announceOnce('inf10m', '累计感染破千万，天下震动。');
@@ -2694,40 +2788,51 @@
       if (state.cureProgress >= 75) announceOnce('cure75', '联合解药已见全功，只待最后验方。');
       if (everCount === state.regions.length) announceOnce('allInfected', '疫病已遍及天下诸域，无一地幸免。');
 
-      // ---- M4 / §5.8A3 / §5.8B：结局与三界推进判定（合道 / 解药 / 全境染疫→三界抉择 / 传播断绝 / 超时） ----
+      // ---- M4 / §5.8A3 / §5.8B：结局与三界推进判定（合道 / 解药 / 全境历染且疫势达标→三界抉择 / 传播断绝 / 超时） ----
       var allInfected = everCount === state.regions.length;
+      var cumRatio = state.totalInfectedEver / WORLD_POP;
+      var deadRatio = endD / WORLD_POP;
+      var mortalRuleReached = cumRatio >= CHOICE_CUM_RATIO || deadRatio >= WIN_DEATH_RATIO;
       if (cultResult.hedao) {
         finish('lost', 'hedao');
       } else if (state.cureProgress >= 100) {
         state.cureProgress = 100;
         finish('lost', 'cure');
-      } else if (allInfected) {
+      } else if (allInfected && mortalRuleReached) {
         enterChoice();
+      } else if (allInfected) {
+        announceOnce('allInfectedHold', '诸域虽已尽染，然疫势未足——当前累计感染 ' + (cumRatio * 100).toFixed(1) + '%（需 ' + (CHOICE_CUM_RATIO * 100) + '%）或病亡 ' + (deadRatio * 100).toFixed(1) + '%（需 ' + (WIN_DEATH_RATIO * 100) + '%），尚需继续经营。');
       } else if (state.totalInfectedEver > 0 && endI < EXTINCT_THRESHOLD) {
         finish('lost', 'collapse');
       } else if (state.day >= MAX_DAYS) {
         finish('lost', 'timeout');
       }
 
-      // ---- §5.8C：机缘临身（曾染疫地区数首达 1/5/10/15/20/25/30/35 各触发一次） ----
-      // 待选未决时不叠加新机缘；全 37 地区进入三界抉择后不再触发
-      if (state.status === 'playing' && state.phase === 'mortal' && !allInfected && !state.boonOffer) {
+      // ---- §5.8C：机缘临身（曾染疫地区数达 1/5/10/15/20/25/30/35 里程碑时触发） ----
+      // 两次机缘之间至少间隔 BOON_COOLDOWN_DAYS 天；冷却期间达成的多个里程碑合并为一次机缘；待选未决时不叠加
+      if (state.status === 'playing' && state.phase === 'mortal' && !allInfected && !state.boonOffer && state.day >= (state.boonNextDay || -999)) {
         var hitMilestone = 0;
+        var pendingMilestones = [];
         for (var bm = 0; bm < BOON_MILESTONES.length; bm++) {
           var ms = BOON_MILESTONES[bm];
-          if (everCount >= ms && state.boonMilestones.indexOf(ms) < 0) hitMilestone = ms;
+          if (everCount >= ms && state.boonMilestones.indexOf(ms) < 0) {
+            hitMilestone = ms;
+            pendingMilestones.push(ms);
+          }
         }
         if (hitMilestone > 0) {
-          for (var bm2 = 0; bm2 < BOON_MILESTONES.length; bm2++) {
-            var ms2 = BOON_MILESTONES[bm2];
-            if (everCount >= ms2 && state.boonMilestones.indexOf(ms2) < 0) state.boonMilestones.push(ms2);
-          }
+          for (var bm2 = 0; bm2 < pendingMilestones.length; bm2++) state.boonMilestones.push(pendingMilestones[bm2]);
           state.boonMilestones.sort(function (a, b) { return a - b; });
           state.boonOffer = rollBoonOffer(hitMilestone);
           if (state.boonOffer.options.length > 0) {
-            pushNews(state.day, 'boon', '机缘临身：' + hitMilestone + ' 处疫区曾染疫，可择一机缘入体。');
+            state.boonNextDay = state.day + BOON_COOLDOWN_DAYS;
+            var mergedBoon = pendingMilestones.length > 1;
+            pushNews(state.day, 'boon', mergedBoon
+              ? '机缘临身：' + pendingMilestones.join('/') + ' 处疫区里程碑并作一缘，可择一机缘入体。'
+              : '机缘临身：' + hitMilestone + ' 处疫区曾染疫，可择一机缘入体。');
           } else {
             state.boonOffer = null;
+            state.boonNextDay = state.day + BOON_COOLDOWN_DAYS;
           }
         }
       }
@@ -2914,6 +3019,11 @@
       BASE_RECOVERY: BASE_RECOVERY,
       BASE_DEATH: BASE_DEATH,
       DNA_PER_CASE: DNA_PER_CASE,
+      DNA_TRICKLE_BASE: DNA_TRICKLE_BASE,
+      DNA_TRICKLE_DAY: DNA_TRICKLE_DAY,
+      DNA_TRICKLE_CAP: DNA_TRICKLE_CAP,
+      DNA_CASE_MAX: DNA_CASE_MAX,
+      DNA_CASE_HALF: DNA_CASE_HALF,
       START_DNA: START_DNA,
       START_INFECTED: START_INFECTED,
       BASE_ATTRIBUTES: BASE_ATTRIBUTES,
@@ -2923,7 +3033,11 @@
       AWARENESS_PROTECTION_WEIGHT: AWARENESS_PROTECTION_WEIGHT,
       SOURCE_CLOSED_EXPORT: SOURCE_CLOSED_EXPORT,
       CURE_START_AWARENESS: CURE_START_AWARENESS,
+      CURE_WAKE_I_RATIO: CURE_WAKE_I_RATIO,
+      CURE_WAKE_D_RATIO: CURE_WAKE_D_RATIO,
       CURE_BASE_RATE: CURE_BASE_RATE,
+      CHOICE_CUM_RATIO: CHOICE_CUM_RATIO,
+      BOON_COOLDOWN_DAYS: BOON_COOLDOWN_DAYS,
       MAX_DAYS: MAX_DAYS,
       WIN_DEATH_RATIO: WIN_DEATH_RATIO,
       EVENT_START_DAY: EVENT_START_DAY,

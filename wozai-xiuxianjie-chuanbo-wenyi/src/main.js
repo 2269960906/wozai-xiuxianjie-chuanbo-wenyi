@@ -43,7 +43,11 @@
 
   var canvas = document.getElementById('map');
   var dayEl = document.getElementById('dayNum');
+  function uiDna(text) {
+    return String(text == null ? '' : text).replace(/DNA/g, '进化点');
+  }
   var statDna = document.getElementById('statDna');
+  var statDnaSub = document.getElementById('statDnaSub');
   var statInfected = document.getElementById('statInfected');
   var statDead = document.getElementById('statDead');
   var statCure = document.getElementById('statCure');
@@ -64,11 +68,16 @@
   var evolveZoomIn = document.getElementById('evolveZoomIn');
   var evolveZoomOut = document.getElementById('evolveZoomOut');
   var evolveZoomReset = document.getElementById('evolveZoomReset');
+  var evolveZoomRoot = document.getElementById('evolveZoomRoot');
+  var alertTrack = document.getElementById('alertTrack');
   var alertVal = document.getElementById('alertVal');
   var alertBar = document.getElementById('alertBar');
   var alertMark = document.getElementById('alertMark');
+  var alertSub = document.getElementById('alertSub');
+  var cureTrack = document.getElementById('cureTrack');
   var cureVal = document.getElementById('cureVal');
   var cureBar = document.getElementById('cureBar');
+  var cureSub = document.getElementById('cureSub');
   var newsBadge = document.getElementById('newsBadge');
   var newsDay = document.getElementById('newsDay');
   var newsText = document.getElementById('newsText');
@@ -83,9 +92,29 @@
   var endingTitle = document.getElementById('endingTitle');
   var endingText = document.getElementById('endingText');
   var endingStats = document.getElementById('endingStats');
+  var endingNote = document.getElementById('endingNote');
   var restartBtn = document.getElementById('restartBtn');
   var openHelpBtn = document.getElementById('openHelp');
   var openSaveBtn = document.getElementById('openSave');
+  var openIntelBtn = document.getElementById('openIntel');
+  var intelModal = document.getElementById('intelModal');
+  var closeIntelBtn = document.getElementById('closeIntel');
+  var intelStatus = document.getElementById('intelStatus');
+  var trendLegend = document.getElementById('trendLegend');
+  var trendCanvas = document.getElementById('trendCanvas');
+  var trendNote = document.getElementById('trendNote');
+  var intelFilter = document.getElementById('intelFilter');
+  var intelSort = document.getElementById('intelSort');
+  var intelRegionList = document.getElementById('intelRegionList');
+  var mapWrapEl = document.getElementById('mapWrap');
+  var tutLayer = document.getElementById('tutLayer');
+  var tutMask = document.getElementById('tutMask');
+  var tutCard = document.getElementById('tutCard');
+  var tutStep = document.getElementById('tutStep');
+  var tutTitle = document.getElementById('tutTitle');
+  var tutText = document.getElementById('tutText');
+  var tutSkipBtn = document.getElementById('tutSkipBtn');
+  var tutNextBtn = document.getElementById('tutNextBtn');
   var mapHint = document.getElementById('mapHint');
   var pathogenChip = document.getElementById('pathogenChip');
   var saveModal = document.getElementById('saveModal');
@@ -126,6 +155,9 @@
   var boonStashBtn = document.getElementById('boonStashBtn');
   var boonWaiveBtn = document.getElementById('boonWaiveBtn');
   var boonBackBtn = document.getElementById('boonBackBtn');
+  var boonLaterBtn = document.getElementById('boonLaterBtn');
+  var boonToast = document.getElementById('boonToast');
+  var boonToastText = document.getElementById('boonToastText');
   var boonHint = document.getElementById('boonHint');
   var boonsModal = document.getElementById('boonsModal');
   var closeBoonsBtn = document.getElementById('closeBoons');
@@ -1070,6 +1102,69 @@
     return Math.round(n).toLocaleString('zh-CN');
   }
 
+  function pctTxt(v, total) {
+    if (!total) return '0.0%';
+    return (v / total * 100).toFixed(1) + '%';
+  }
+
+  function mortalTotals() {
+    var sumI = 0, sumR = 0, sumD = 0, sumS = 0, pop = 0, everRegions = 0;
+    for (var r = 0; r < state.regions.length; r++) {
+      var rr = state.regions[r];
+      sumI += rr.I; sumR += rr.R; sumD += rr.D; sumS += rr.S;
+      pop += rr.pop;
+      if (rr.infectedEver) everRegions++;
+    }
+    var ever = typeof state.mortalEverTotal === 'number' ? state.mortalEverTotal : (state.totalInfectedEver || 0);
+    return { I: sumI, R: sumR, D: sumD, S: sumS, pop: pop, everRegions: everRegions, ever: ever };
+  }
+
+  function globalStripHtml() {
+    var t = mortalTotals();
+    var label = '人界数据';
+    if (state.status !== 'playing') {
+      label = (isRealmPhase() || state.heaven || state.underworld) ? '人界终局数据（进两界时定格）' : '人界终局数据';
+    } else if (isRealmPhase()) {
+      label = '人界数据（进两界时定格）';
+    }
+    var tip = '口径：总人口取人界 37 地区之和 ' + fmtNum(t.pop) + '。当前感染、治愈、病亡为现存仓室（÷总人口）；累计感染为历染人次（含已愈与病亡）÷总人口。' +
+      (isRealmPhase() || state.heaven || state.underworld ? '进入两界后人界数据定格，两界胜负另以两界战局结算。' : '');
+    return '<div class="global-strip" title="' + tip + '">' +
+      '<span class="gs-title">' + label + '</span>' +
+      '<span class="gs-item">当前感染 <b>' + fmtNum(t.I) + '</b> <em>' + pctTxt(t.I, t.pop) + '</em></span>' +
+      '<span class="gs-item">累计感染 <b>' + fmtNum(t.ever) + '</b> <em>' + pctTxt(t.ever, t.pop) + '</em></span>' +
+      '<span class="gs-item">治愈 <b>' + fmtNum(t.R) + '</b> <em>' + pctTxt(t.R, t.pop) + '</em></span>' +
+      '<span class="gs-item">病亡 <b>' + fmtNum(t.D) + '</b> <em>' + pctTxt(t.D, t.pop) + '</em></span>' +
+      '<span class="gs-note">当前/治愈/病亡 ÷ 总人口 · 累计为历染人次 ÷ 总人口</span>' +
+    '</div>';
+  }
+
+  function dnaFormulaText() {
+    var K = window.Engine.constants;
+    var gain = Number(state.dnaLastGain) || 0;
+    var diff = window.Engine.DIFFICULTIES[state.difficulty];
+    var floor = K.DNA_TRICKLE_BASE + Math.min(K.DNA_TRICKLE_CAP, Math.max(0, state.day) * K.DNA_TRICKLE_DAY);
+    var parts = [];
+    if (state.status !== 'playing' || !state.startRegion) {
+      parts.push('未设零号疫区时不产出进化点。');
+    } else {
+      parts.push('昨日实收 +' + gain.toFixed(2) + ' 进化点（距下一点 ' + Math.max(0, Math.floor(state.dna) + 1 - state.dna).toFixed(2) + '）。');
+    }
+    parts.push('公式：日收入 =（保底滴流 + 病例收入）×(1+机缘加成)×难度获取系数' + (diff ? '（当前 ×' + diff.dnaGain + '）' : '') + '。');
+    parts.push('保底滴流 = ' + K.DNA_TRICKLE_BASE + ' + 天数×' + K.DNA_TRICKLE_DAY + '，上限 ' + K.DNA_TRICKLE_CAP + '（第 ' + Math.max(0, state.day) + ' 天为 ' + floor.toFixed(2) + '）。');
+    parts.push('病例收入 = ' + K.DNA_CASE_MAX + ' × 当日新增 ÷ (当日新增 + ' + fmtNum(K.DNA_CASE_HALF) + ')，前期慢而可见、后期趋近上限 ' + K.DNA_CASE_MAX + '。');
+    if (isRealmPhase()) parts.push('进入两界后仍按此公式发放。');
+    return parts.join(' ');
+  }
+
+  function updateDnaFeedback() {
+    var active = state.status === 'playing' && !!state.startRegion && state.phase !== 'choice';
+    var gain = Number(state.dnaLastGain) || 0;
+    if (statDnaSub) statDnaSub.textContent = active ? ('+' + gain.toFixed(2) + '/日') : '—';
+    var box = statDna.parentElement;
+    if (box) box.title = dnaFormulaText();
+  }
+
   function climateLabel(c) {
     return CLIMATE_LABEL[c] || c;
   }
@@ -1140,26 +1235,28 @@
 
   function updateHint() {
     if (state.status !== 'playing') {
-      mapHint.textContent = '本局已终 · 可在「存档」新开一局';
+      mapHint.textContent = '本局已终 · 可点结算页「重开一局」，或顶栏「存档」/ 返回山门另开新局';
     } else if (isRealmPhase()) {
       var code = state.phase === 'heaven' ? '仙谱' : '鬼簿';
       if (countAffordable() > 0) {
         mapHint.textContent = '有可解锁的进化 · E 三系进化 · C ' + code;
       } else if (state.phase === 'heaven') {
-        mapHint.textContent = '点击宫阙查看详情 · 空格暂停 · 1/2/3 调速 · E 进化 · C 仙谱';
+        mapHint.textContent = '点击宫阙查看详情 · 空格暂停 · 1/2/3 调速 · E 进化 · C 仙谱 · T 战况';
       } else {
-        mapHint.textContent = '点击殿宇与地标查看详情 · 空格暂停 · 1/2/3 调速 · E 进化 · C 鬼簿';
+        mapHint.textContent = '点击殿宇与地标查看详情 · 空格暂停 · 1/2/3 调速 · E 进化 · C 鬼簿 · T 战况';
       }
+    } else if (state.phase === 'choice') {
+      mapHint.textContent = '三界抉择 · 请选择天庭、地府或留驻人界';
     } else if (!state.startRegion) {
       mapHint.textContent = '先在图上点选地区设为起点 · 方可开始推演';
     } else if (state.boonOffer) {
-      mapHint.textContent = '机缘临身 · 先作抉择';
+      mapHint.textContent = '机缘临身 · 点「机缘」或按 B 择一（可稍后处理，不阻推演）';
     } else if (countAffordable() > 0) {
       mapHint.textContent = '有可解锁的进化 · 点「三系进化」或按 E';
     } else if (state.cureStarted) {
-      mapHint.textContent = '联合解药已启动 · 全力竞速 · E 三系进化 · B 机缘';
+      mapHint.textContent = '联合解药已启动 · 全力竞速 · E 三系进化 · B 机缘 · T 战况';
     } else {
-      mapHint.textContent = '空格暂停 · 1/2/3 调速 · E 三系进化 · B 机缘 · S 存档 · H 帮助';
+      mapHint.textContent = '空格暂停 · 1/2/3 调速 · E 三系进化 · B 机缘 · T 战况 · S 存档 · H 帮助';
     }
   }
 
@@ -1197,6 +1294,7 @@
         updateRealmMech(info);
         updateEvolveBadge();
         updateBoonBadge();
+        updateDnaFeedback();
         updateHint();
         syncSpeedLock();
         return;
@@ -1215,20 +1313,19 @@
     statCure.textContent = cureLabel();
     updateEvolveBadge();
     updateBoonBadge();
+    updateDnaFeedback();
     updateHint();
     syncSpeedLock();
   }
 
   function isSpeedLocked() {
-    return state.status === 'playing' && (!state.startRegion || state.phase === 'choice' || !!state.boonOffer);
+    return state.status === 'playing' && (!state.startRegion || state.phase === 'choice');
   }
 
   function syncSpeedLock() {
     var locked = isSpeedLocked();
     var buttons = speedBox.querySelectorAll('button');
-    var lockTitle = state.boonOffer
-      ? '机缘临身，先作抉择'
-      : (state.phase === 'choice' ? '三界抉择之时不可推演' : '请先在地图上选择零号疫区');
+    var lockTitle = state.phase === 'choice' ? '三界抉择之时不可推演' : '请先在地图上选择零号疫区';
     for (var b = 0; b < buttons.length; b++) {
       var sp = Number(buttons[b].getAttribute('data-speed'));
       buttons[b].disabled = locked && sp > 0;
@@ -1255,15 +1352,60 @@
         cureVal.textContent = progressTxt;
         cureBar.style.width = Math.max(0, Math.min(100, progress)) + '%';
         statCure.textContent = progressTxt;
+        if (alertSub) alertSub.textContent = info.realm === 'heaven' ? '全庭染疫占比 · 动摇线 40%' : '全府染疫占比';
+        if (cureSub) cureSub.textContent = info.realm === 'heaven'
+          ? ('周天净世 ' + info.purge.toFixed(1) + '% / 100%')
+          : ('莲花池 ' + info.lotus.toFixed(1) + '% / 100%');
+        if (alertTrack) alertTrack.title = info.realm === 'heaven'
+          ? '天庭警觉：以全庭染疫占比计，达 40% 且十五宫曾染即大道动摇。'
+          : '地府警觉：以全府染疫占比计。';
+        if (cureTrack) cureTrack.title = info.realm === 'heaven'
+          ? '周天净世：天庭解药进度，达 100% 即败。'
+          : '莲花池：地藏王苏醒进度，达 100% 即败。';
         return;
       }
     }
+    var K = window.Engine.constants;
+    var aw = Number(state.awareness) || 0;
+    var delta = Number(state.awarenessDelta) || 0;
     alertMark.style.display = '';
-    alertVal.textContent = String(Math.round(state.awareness));
-    alertBar.style.width = Math.max(0, Math.min(100, state.awareness)) + '%';
-    cureVal.textContent = cureLabel();
-    cureBar.style.width = Math.max(0, Math.min(100, state.cureProgress)) + '%';
-    statCure.textContent = cureLabel();
+    alertVal.textContent = String(Math.round(aw));
+    alertBar.style.width = Math.max(0, Math.min(100, aw)) + '%';
+    var startLine = K.CURE_START_AWARENESS;
+    var deltaTxt = (delta >= 0 ? '+' : '') + delta.toFixed(1);
+    if (alertSub) alertSub.textContent = '日变 ' + deltaTxt + ' · 启动线 ' + startLine;
+    var etaAw = (delta > 0.01 && aw < startLine) ? Math.max(1, Math.ceil((startLine - aw) / delta)) : null;
+    var totals = mortalTotals();
+    var iRatio = totals.pop ? (totals.I / totals.pop * 100) : 0;
+    var dRatio = totals.pop ? (totals.D / totals.pop * 100) : 0;
+    if (alertTrack) {
+      alertTrack.title = '全球警觉：每日向目标值平滑靠拢（走完当日差额的 3.5%）；现存病例越多、严重性越高，目标值与上升越快；现存减少或安抚类事件会使其回落。' +
+        '今日变动 ' + deltaTxt + (delta < 0 ? '（回落，原因见天下快报）' : '') + '。警觉达 ' + startLine + ' 即启动联合解药，并推动各地防疫升级。';
+    }
+    if (!state.cureStarted) {
+      cureVal.textContent = cureLabel();
+      cureBar.style.width = Math.max(0, Math.min(100, state.cureProgress)) + '%';
+      statCure.textContent = cureLabel();
+      if (cureSub) cureSub.textContent = etaAw ? ('警觉启动约 ' + etaAw + ' 日') : '三条件待发';
+      if (cureTrack) {
+        cureTrack.title = '联合解药尚未启动，满足任一条件即启动：' +
+          '① 警觉 ≥ ' + startLine + '（当前 ' + aw.toFixed(1) + '，日变 ' + deltaTxt + (etaAw ? '，按此速度约 ' + etaAw + ' 日' : '') + '）；' +
+          '② 现存感染率 ≥ ' + (K.CURE_WAKE_I_RATIO * 100).toFixed(1) + '%（当前 ' + iRatio.toFixed(2) + '%）；' +
+          '③ 病亡率 ≥ ' + (K.CURE_WAKE_D_RATIO * 100).toFixed(1) + '%（当前 ' + dRatio.toFixed(2) + '%）。';
+      }
+    } else {
+      var rate = Number(state.cureDaily) || 0;
+      var remain = Math.max(0, 100 - state.cureProgress);
+      var cureEta = rate > 0.001 ? Math.ceil(remain / rate) : null;
+      cureVal.textContent = cureLabel();
+      cureBar.style.width = Math.max(0, Math.min(100, state.cureProgress)) + '%';
+      statCure.textContent = cureLabel();
+      if (cureSub) cureSub.textContent = '日进 ' + rate.toFixed(2) + '%' + (cureEta ? (' · 约 ' + cureEta + ' 天') : '');
+      if (cureTrack) {
+        cureTrack.title = '联合解药已启动（第 ' + (state.cureStartDay || '—') + ' 天）· 当前 ' + state.cureProgress.toFixed(1) + '% · 日进 ' + rate.toFixed(2) + '%' +
+          (cureEta ? ('（约 ' + cureEta + ' 天圆满）') : '') + '。日增速 = 基础 ' + K.CURE_BASE_RATE + ' × 严重性 × 染疫地区 × 警觉 × 抗药减速 × 难度系数。圆满 100% 即本局告败。';
+      }
+    }
   }
 
   function updateEvolveBadge() {
@@ -1273,24 +1415,19 @@
       evolveBadge.hidden = false;
     } else {
       evolveBadge.hidden = true;
+      evolveBadge.textContent = '';
     }
+    evolveBadge.title = count > 0
+      ? '当前可领悟 ' + count + ' 项升级（进化点足够且前置已满）'
+      : '当前没有可领悟的升级（进化点不足或前置未满）';
   }
 
-  function difficultyHtml() {
-    var html = '<div class="difficulty" role="group" aria-label="选择难度"><span class="diff-label">难度</span>';
-    var order = ['easy', 'normal', 'hard'];
-    for (var d = 0; d < order.length; d++) {
-      var diff = window.Engine.DIFFICULTIES[order[d]];
-      if (!diff) continue;
-      var active = diff.id === state.difficulty;
-      html += '<button type="button" data-difficulty="' + diff.id + '" class="' + (active ? 'active' : '') + '"' +
-              ' title="初始 DNA ' + diff.startDna + ' · DNA 获取 ' + Math.round(diff.dnaGain * 100) + '% · 警觉 ' + Math.round(diff.awarenessMult * 100) + '% · 解药 ' + Math.round(diff.cureMult * 100) + '%"' +
-              (active ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + diff.name + '</button>';
-    }
-    return html + '</div>';
+  function difficultyReadonlyHtml() {
+    var diff = window.Engine.DIFFICULTIES[state.difficulty];
+    return '<span class="difficulty diff-readonly" title="难度在举疫旗时选定，入局后不可更改">难度 · <b>' + (diff ? diff.name : state.difficulty) + '</b></span>';
   }
 
-  function canPickDifficulty() {
+  function canStartHere() {
     return state.status === 'playing' && !state.startRegion && state.phase === 'mortal';
   }
 
@@ -1302,12 +1439,23 @@
     var meta = DATA.byId[selectedId];
     var st = findStateRegion(selectedId);
     if (!meta || !st) {
-      infoPanel.innerHTML = '<div class="info-empty"><span class="empty">点击地图上的地区查看信息，选一个地方作为零号疫区。</span>' + (canPickDifficulty() ? difficultyHtml() : '') + '</div>';
+      var emptyText;
+      if (state.status !== 'playing') {
+        var em = window.Engine.ENDINGS[state.ending];
+        emptyText = '本局已终 · ' + (em ? em.title : '终局') + '（第 ' + state.day + ' 天）。可点结算页「重开一局」，或顶栏「存档」/ 返回山门另开新局。';
+      } else if (state.phase === 'choice') {
+        emptyText = '三界抉择 · 请在天庭、地府或留驻人界中择一。';
+      } else if (!state.startRegion) {
+        emptyText = '点击地图上的地区查看信息，选一个地方作为零号疫区。';
+      } else {
+        emptyText = '点击地图上的地区查看信息。';
+      }
+      infoPanel.innerHTML = globalStripHtml() + '<div class="info-empty"><span class="empty">' + emptyText + '</span>' + difficultyReadonlyHtml() + '</div>';
       return;
     }
     var grp = groupById[meta.group];
-    var canStart = canPickDifficulty();
-    var html = '';
+    var canStart = canStartHere();
+    var html = globalStripHtml();
     html += '<div class="region-main">';
     html += '<div class="region-name"><span class="dot" style="background:' + grp.color + '"></span>' + meta.name +
             '<span class="group">' + grp.name + '</span></div>';
@@ -1323,8 +1471,7 @@
     html += '<span>难度 <b>' + diffName + '</b></span>';
     html += '</div></div>';
     if (canStart) {
-      html += '<div class="info-side">' + difficultyHtml() +
-              '<button type="button" class="btn-primary" id="startBtn">设为起点</button></div>';
+      html += '<div class="info-side"><button type="button" class="btn-primary" id="startBtn">设为起点</button></div>';
     } else if (state.startRegion === selectedId) {
       html += '<button type="button" class="btn-primary" disabled>零号疫区</button>';
     }
@@ -1334,6 +1481,7 @@
       btn.addEventListener('click', function () {
         if (game.start(selectedId)) {
           FX.sfx('omen');
+          resetTrend();
           updateStats();
           renderer.render();
           renderInfoPanel();
@@ -1347,7 +1495,7 @@
   function renderRealmInfoPanel() {
     var info = game.getRealmInfo();
     if (!info) {
-      infoPanel.innerHTML = '<div class="info-empty"><span class="empty">两界战局尚未开启。</span></div>';
+      infoPanel.innerHTML = globalStripHtml() + '<div class="info-empty"><span class="empty">两界战局尚未开启。</span></div>';
       return;
     }
     var realm = info.realm;
@@ -1360,6 +1508,7 @@
           if (info.palaces[p].layer >= 2 && info.palaces[p].ever) ever15++;
         }
         infoPanel.innerHTML =
+          globalStripHtml() +
           '<div class="region-main">' +
             '<div class="region-name">天庭 · 九重天<span class="group">第 ' + info.day + ' 日 · 难度 ' + diffName + '</span></div>' +
             '<div class="region-meta">' +
@@ -1393,6 +1542,7 @@
         else routeParts.push('天门（通' + other.name + '）' + (info.gates[rt.gate - 1] ? '启' : '闭'));
       }
       infoPanel.innerHTML =
+        globalStripHtml() +
         '<div class="region-main">' +
           '<div class="region-name"><span class="dot" style="background:' + (entry.eye ? '#B08D3C' : entry.daluo ? '#C43628' : '#1F6FA8') + '"></span>' + entry.name +
             '<span class="group">' + layerBase.short + ' · ' + layerBase.name + '</span>' +
@@ -1420,6 +1570,7 @@
     }
     if (!entry) {
       infoPanel.innerHTML =
+        globalStripHtml() +
         '<div class="region-main">' +
           '<div class="region-name">地府 · 十殿幽冥<span class="group">第 ' + info.day + ' 日 · 难度 ' + diffName + '</span></div>' +
           '<div class="region-meta">' +
@@ -1465,6 +1616,7 @@
       classLine += '易感系数 <b>' + entry.suscept.toFixed(2) + '</b>';
     }
     infoPanel.innerHTML =
+      globalStripHtml() +
       '<div class="region-main">' +
         '<div class="region-name"><span class="dot" style="background:' + (entry.azure ? '#2E9BE6' : entry.kind === 'hall' ? '#C43628' : '#8C8678') + '"></span>' + entry.name +
           (tags2 ? '<span class="realm-badges">' + tags2 + '</span>' : '') +
@@ -1483,16 +1635,6 @@
       '<div class="realm-detail-line">连通：' + (routes2.length ? routes2.join('　') : '无') + '</div>' +
       (entry.kind === 'hall' ? '<div class="realm-detail-line">链位：第 ' + entry.hall + ' 殿（' + entry.king + '）；本殿染疫率达一成开启下一殿门，不足 3% 重封。' + (entry.hall === 9 ? '九殿曾染疫后后门直通轮回台。' : '') + '</div>' : '');
   }
-
-  infoPanel.addEventListener('click', function (e) {
-    var btn = e.target.closest('button[data-difficulty]');
-    if (!btn) return;
-    if (game.setDifficulty(btn.getAttribute('data-difficulty'))) {
-      updateStats();
-      renderInfoPanel();
-      writeAutosave();
-    }
-  });
 
   // ---- M4：快报、突发事件、结局 ----
   var NEWS_KIND = { milestone: '里程碑', event: '突发事件', ending: '终局', boon: '机缘' };
@@ -1575,12 +1717,15 @@
     helpModal.hidden = true;
     cultivatorsModal.hidden = true;
     boonsModal.hidden = true;
+    intelModal.hidden = true;
+    hideTutorialSilently();
     hideBoonLayer();
     hideOmenLayer();
     omenQueue = [];
     omenPrevSpeed = 0;
     prevSpeedBeforeModal = 0;
     modalPausedTime = false;
+    syncBoonToast();
     var meta = window.Engine.ENDINGS[state.ending];
     if (!meta) return;
     endingModal.classList.toggle('won', meta.status === 'won');
@@ -1593,13 +1738,10 @@
       endingArt.src = 'assets/' + endingArtFile;
       endingArt.alt = meta.title + ' 插画';
     }
-    var infectedRegions = 0, dead = 0, worldPop = 0;
-    for (var r = 0; r < state.regions.length; r++) {
-      var rr = state.regions[r];
-      if (rr.infectedEver) infectedRegions++;
-      dead += rr.D;
-      worldPop += rr.pop;
-    }
+    var totals = mortalTotals();
+    var infectedRegions = totals.everRegions;
+    var worldPop = totals.pop;
+    var everTotal = totals.ever;
     var diff = window.Engine.DIFFICULTIES[state.difficulty];
     var extraStats = '';
     var realmInfo = (isRealmPhase() || !!state.heaven || !!state.underworld) ? game.getRealmInfo() : null;
@@ -1615,9 +1757,26 @@
     endingStats.innerHTML =
       '<div class="es-item"><span>难度</span><b>' + (diff ? diff.name : state.difficulty) + '</b></div>' +
       '<div class="es-item"><span>疫区</span><b>' + infectedRegions + ' / ' + state.regions.length + '</b></div>' +
-      '<div class="es-item"><span>病亡</span><b>' + fmtNum(dead) + '（' + (worldPop ? (dead / worldPop * 100).toFixed(1) : '0.0') + '%）</b></div>' +
+      '<div class="es-item"><span>累计感染率</span><b>' + pctTxt(everTotal, worldPop) + '（' + fmtNum(everTotal) + '）</b></div>' +
+      '<div class="es-item"><span>当前感染率</span><b>' + pctTxt(totals.I, worldPop) + '（' + fmtNum(totals.I) + '）</b></div>' +
+      '<div class="es-item"><span>死亡率</span><b>' + pctTxt(totals.D, worldPop) + '（' + fmtNum(totals.D) + '）</b></div>' +
+      '<div class="es-item"><span>治愈率</span><b>' + pctTxt(totals.R, worldPop) + '（' + fmtNum(totals.R) + '）</b></div>' +
       '<div class="es-item"><span>种子</span><b>' + state.seed + '</b></div>' +
       extraStats;
+    if (endingNote) {
+      var noteParts = [];
+      noteParts.push('人界口径：分母为人界 37 地区总人口 ' + fmtNum(worldPop) + '；累计感染率=历染人次÷总人口（含已愈与病亡）；当前感染率=现存病例÷总人口；死亡率=病亡÷总人口；治愈率=已愈÷总人口。');
+      if (state.ending === 'mortal_end') {
+        noteParts.push('你选择留驻人界：本局按人界终局「人界独尊」结算，未入天庭与地府。');
+      } else if (realmInfo) {
+        var realmName = realmInfo.realm === 'heaven' ? '天庭' : '地府';
+        var realmRule = realmInfo.realm === 'heaven' ? '周天净世 100% 即败，昊天染疫即胜' : '莲花池 100% 即败，十殿阎王皆曾染疫即胜';
+        noteParts.push('人界数据为进入' + realmName + '时的定格值；进入两界后胜负以两界战局为准（' + realmRule + '），上方另列两界统计。');
+      } else {
+        noteParts.push('本局在人界阶段结算。');
+      }
+      endingNote.textContent = noteParts.join(' ');
+    }
     renderEndingQi();
     endingModal.hidden = false;
     FX.sfx(meta.status === 'won' ? 'win' : 'lose');
@@ -1692,6 +1851,8 @@
     helpModal.hidden = true;
     cultivatorsModal.hidden = true;
     boonsModal.hidden = true;
+    intelModal.hidden = true;
+    hideTutorialSilently();
     hideBoonLayer();
     hideOmenLayer();
     omenQueue = [];
@@ -1730,7 +1891,8 @@
     if (isRealmPhase() && state.status === 'playing') renderRealm();
     if (state.status !== 'playing') showEnding();
     syncRealmLayer();
-    if (state.status === 'playing' && state.boonOffer) showBoonOffer(0);
+    resetTrend();
+    syncBoonToast();
   }
 
   function startNewGame(opts) {
@@ -1782,7 +1944,7 @@
   }
 
   function openSaveModal() {
-    if (!helpModal.hidden || !cultivatorsModal.hidden) return;
+    if (!helpModal.hidden || !cultivatorsModal.hidden || !intelModal.hidden) return;
     pauseForPanel();
     saveMsg('');
     disarmNewGame();
@@ -1796,7 +1958,7 @@
   }
 
   function openHelpModal() {
-    if (!saveModal.hidden || !cultivatorsModal.hidden) return;
+    if (!saveModal.hidden || !cultivatorsModal.hidden || !intelModal.hidden) return;
     pauseForPanel();
     helpModal.hidden = false;
   }
@@ -1904,16 +2066,28 @@
     var highest = game.getHighestRealm();
     var realms = window.Engine.REALMS;
     var total = 0;
-    for (var t = 1; t < counts.length; t++) total += counts[t];
+    var maxCount = 0;
+    for (var t = 1; t < counts.length; t++) {
+      total += counts[t];
+      if ((counts[t] || 0) > maxCount) maxCount = counts[t] || 0;
+    }
     cultivatorsTopEl.textContent = '最高境界 · ' + highest.name + '（' + fmtNum(highest.count) + ' 人）';
     var html = '<p class="cult-intro">修士隐于诸域，自练气苦修至合道。境界越高，染疫与陨落之险越低；一旦有人合道，便会出手镇压瘟疫，本局即败。疫势愈盛，修士修行愈受压制。</p>';
     html += '<div class="cult-list" role="list">';
     for (var r = 0; r < realms.length; r++) {
       var realm = realms[r];
+      var count = counts[r] || 0;
+      if (r > 0 && count === 0) continue;
       var isTop = highest.realm > 0 && r === highest.realm;
-      html += '<div class="cult-row' + (isTop ? ' top' : '') + '" role="listitem">' +
+      var isWarn = r === 5 || r === 10;
+      var warnNote = r === 5 ? '冲刺合道 · 需重压' : (r === 10 ? '已合道 · 苍生之劫' : '');
+      var barPct = r === 0 ? 100 : (maxCount > 0 ? Math.min(100, Math.max(count > 0 ? 3 : 0, Math.round((count / maxCount) * 100))) : 0);
+      html += '<div class="cult-row' + (isTop ? ' top' : '') + (isWarn ? ' warn' : '') + '" role="listitem">' +
               '<span class="cult-name">' + (realm.label || realm.name) + (isTop ? '<em>当今最高</em>' : '') + '</span>' +
-              '<span class="cult-count">' + fmtNum(counts[r] || 0) + '</span></div>';
+              '<span class="cult-bar" aria-hidden="true"><i style="width:' + barPct + '%"></i></span>' +
+              '<span class="cult-count">' + fmtNum(count) + '</span>' +
+              (isWarn ? '<span class="cult-warn-note">' + warnNote + '</span>' : '') +
+              '</div>';
     }
     html += '</div>';
     html += '<p class="cult-foot">修士总数 ' + fmtNum(total) + ' 人 · 凡人 ' + fmtNum(counts[0] || 0) + ' 人</p>';
@@ -1921,7 +2095,7 @@
   }
 
   function openCultivatorsModal() {
-    if (!helpModal.hidden || !saveModal.hidden || !evolveModal.hidden) return;
+    if (!helpModal.hidden || !saveModal.hidden || !evolveModal.hidden || !intelModal.hidden) return;
     pauseForPanel();
     var titleEl = document.getElementById('cultivatorsTitle');
     if (titleEl) titleEl.textContent = state.phase === 'heaven' ? '仙谱' : state.phase === 'underworld' ? '鬼簿' : '修士境界';
@@ -1953,10 +2127,24 @@
     omenLayer.removeAttribute('data-realm');
   }
 
+  function setOmenTitle(title) {
+    if (!omenTitleEl) return;
+    omenTitleEl.textContent = '';
+    var parts = String(title || '').split('，');
+    for (var i = 0; i < parts.length; i++) {
+      var chunk = parts[i] + (i < parts.length - 1 ? '，' : '');
+      if (!chunk) continue;
+      var span = document.createElement('span');
+      span.className = 'omen-clause';
+      span.textContent = chunk;
+      omenTitleEl.appendChild(span);
+    }
+  }
+
   function playOmen(entry) {
     var realm = entry.realm || 4;
     var title = window.Engine.omenTitleFor(realm);
-    if (omenTitleEl && title) omenTitleEl.textContent = title;
+    if (title) setOmenTitle(title);
     var reg = entry.region ? DATA.byId[entry.region] : null;
     omenRegionEl.textContent = reg ? '（' + reg.name + '）' : '';
     omenLayer.setAttribute('data-realm', String(realm));
@@ -2096,6 +2284,15 @@
 
   openHelpBtn.addEventListener('click', openHelpModal);
   closeHelpBtn.addEventListener('click', closeHelpModal);
+  helpModal.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[data-help-target]') : null;
+    if (!a) return;
+    e.preventDefault();
+    var sec = document.getElementById(a.getAttribute('data-help-target'));
+    if (!sec) return;
+    sec.open = true;
+    if (sec.scrollIntoView) sec.scrollIntoView({ block: 'start', behavior: isReducedMotion() ? 'auto' : 'smooth' });
+  });
   helpModal.addEventListener('pointerdown', function (e) {
     if (e.target === helpModal) closeHelpModal();
   });
@@ -2129,7 +2326,7 @@
     lotus: '<path d="M32 50C20 44 14 32 20 20c8 4 12 12 12 20 0-8 4-16 12-20 6 12 0 24-12 30Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><path d="M32 50c-6-10-6-20 0-28 6 8 6 18 0 28ZM14 46c8 2 14 4 18 6 4-2 10-4 18-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     eye: '<path d="M8 32c8-12 16-16 24-16s16 4 24 16c-8 12-16 16-24 16s-16-4-24-16Z" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"/><circle cx="32" cy="32" r="8" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="32" cy="32" r="3.2" fill="currentColor"/><path d="M32 8v4M32 52v4M12 14l3 3M49 47l3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
   };
-  var BOON_RARITY_COLOR = { fan: '#8C8678', ling: '#1F6FA8', xian: '#B08D3C' };
+  var BOON_RARITY_COLOR = { fan: '#8C8678', ling: '#4A6469', xian: '#9A7A34' };
   var boonView = { source: 'offer', stashIndex: -1, prevSpeed: 0 };
 
   function boonArtSvg(key, color) {
@@ -2170,14 +2367,14 @@
     if (fx.landSpreadMult) parts.push('陆路传播 ' + pct(fx.landSpreadMult));
     if (fx.airSpreadMult) parts.push('空运传播 ' + pct(fx.airSpreadMult));
     if (fx.seaSpreadMult) parts.push('海运传播 ' + pct(fx.seaSpreadMult));
-    if (fx.dnaMult) parts.push('DNA 获取 ' + pct(fx.dnaMult));
+    if (fx.dnaMult) parts.push('进化点获取 ' + pct(fx.dnaMult));
     if (fx.envFlat) parts.push('全环境传播 ' + pct(fx.envFlat));
     if (fx.wealthBonus) parts.push('富庶地区传播 ' + pct(fx.wealthBonus));
-    if (fx.cureSlow) parts.push('解药研究 -' + Math.round(fx.cureSlow * scale * 100) + '%');
+    if (fx.cureSlow) { var cs = fx.cureSlow * scale; parts.push('解药研究 ' + (cs > 0 ? '-' : '+') + Math.round(Math.abs(cs) * 100) + '%'); }
     if (fx.waning) parts.push('免疫逃逸 每日 ' + (fx.waning * scale * 100).toFixed(1) + '%');
-    if (fx.cultivationSlow) parts.push('修士修行 -' + Math.round(fx.cultivationSlow * scale * 100) + '%');
+    if (fx.cultivationSlow) { var cu = fx.cultivationSlow * scale; parts.push('修士修行 ' + (cu > 0 ? '-' : '+') + Math.round(Math.abs(cu) * 100) + '%'); }
     if (fx.waivePlus) parts.push('本局放弃机缘上限 +' + fx.waivePlus);
-    return { text: parts.join(' · '), scale: scale, reduced: scale < 1 };
+    return { text: parts.join(' · '), scale: scale, reduced: scale < 1, hasCost: !!(def.role && (def.role === '代价' || def.role === '风险' || def.role === '险招')) };
   }
 
   function boonCardHtml(opt, index) {
@@ -2200,13 +2397,14 @@
       '<div class="boon-card-top">' +
         '<span class="boon-rarity">' + rar.name + '</span>' +
         '<span class="boon-cat">' + cat.name + '</span>' +
+        (def.role ? '<span class="boon-role" data-role="' + treeEsc(def.role) + '">' + treeEsc(def.role) + '</span>' : '') +
         '<button type="button" class="boon-reroll" data-reroll="' + index + '"' + (canReroll ? '' : ' disabled') + ' title="重掷此卡一次，不消耗放弃机会">' + (canReroll ? '换一张' : '已换') + '</button>' +
       '</div>' +
       '<div class="boon-art">' + boonArtSvg(def.art || cat.art, cat.color) + '</div>' +
       '<div class="boon-text">' +
         '<h3 class="boon-name">' + def.name + '</h3>' +
         '<p class="boon-desc">' + def.desc + '</p>' +
-        '<p class="boon-effect">' + eff.text + '</p>' +
+        '<p class="boon-effect' + (eff.hasCost ? ' has-cost' : '') + '">' + eff.text + '</p>' +
         (eff.reduced ? '<p class="boon-decay">已折减 · ' + phaseName(activePhase()) + ' 位面 ×' + eff.scale + '</p>' : '') +
         '<p class="boon-tags">' + tagParts.join(' · ') + '</p>' +
       '</div>' +
@@ -2223,6 +2421,20 @@
   }
   function setBoonHint(text) { boonHint.textContent = text || ''; }
 
+  function syncBoonToast() {
+    if (!boonToast) return;
+    var show = state.status === 'playing' && !!state.boonOffer && boonLayer.hidden &&
+      endingModal.hidden && !menuLayerOpen() &&
+      helpModal.hidden && saveModal.hidden && cultivatorsModal.hidden &&
+      boonsModal.hidden && evolveModal.hidden && intelModal.hidden &&
+      omenLayer.hidden && realmLayer.hidden;
+    if (show) {
+      var stashN = state.boonStash ? state.boonStash.length : 0;
+      boonToastText.textContent = '机缘临身 · 待择 1 项' + (stashN > 0 ? ' · 暂存 ' + stashN : '');
+    }
+    boonToast.hidden = !show;
+  }
+
   function updateBoonBadge() {
     var n = state.status === 'playing' ? ((state.boonOffer ? 1 : 0) + (state.boonStash ? state.boonStash.length : 0)) : 0;
     if (n > 0) {
@@ -2234,6 +2446,7 @@
       boonBadge.textContent = '';
       openBoonsBtn.title = '机缘（B）';
     }
+    syncBoonToast();
   }
 
   function renderBoonLayer() {
@@ -2250,6 +2463,7 @@
     var stashCap = state.boonStashMax || BOON.STASH_MAX;
     var sub = '曾染疫地区达 ' + ref.milestone + ' 处所赐 · 每张卡可单独刷新 ' + rerollsPerCard + ' 次（不耗放弃机会）';
     if (phase !== 'mortal') sub += ' · 当前' + phaseName(phase) + '位面，效果已折减';
+    if (!fromStash) sub += ' · 可稍后处理（不阻推演），冷却 ' + window.Engine.constants.BOON_COOLDOWN_DAYS + ' 日';
     boonSub.textContent = sub;
     boonWaiveLeft.textContent = '放弃机会 ' + state.boonWaiveUsed + ' / ' + state.boonWaiveMax;
     boonStashCount.textContent = '暂存 ' + state.boonStash.length + ' / ' + stashCap;
@@ -2258,8 +2472,10 @@
     boonWaiveBtn.textContent = waiveLeft > 0 ? '放弃（余 ' + waiveLeft + '）' : '放弃机会已尽';
     if (fromStash) {
       boonStashBtn.hidden = true;
+      if (boonLaterBtn) boonLaterBtn.hidden = true;
     } else {
       boonStashBtn.hidden = false;
+      if (boonLaterBtn) boonLaterBtn.hidden = false;
       var full = state.boonStash.length >= stashCap;
       boonStashBtn.disabled = full;
       boonStashBtn.textContent = full ? '暂存已满' : '暂存此机缘';
@@ -2302,6 +2518,17 @@
     delete boonLayer.dataset.source;
     boonView.source = 'offer';
     boonView.stashIndex = -1;
+    syncBoonToast();
+  }
+
+  function laterBoonLayer() {
+    if (boonLayer.hidden) return;
+    if (boonView.source === 'stash') { backFromBoonLayer(); return; }
+    var prev = boonView.prevSpeed || 0;
+    hideBoonLayer();
+    if (!boonsModal.hidden) renderBoonsModal();
+    syncBoonToast();
+    if (state.status === 'playing' && state.phase !== 'choice') setSpeed(prev);
   }
 
   function syncAfterBoonAction() {
@@ -2343,7 +2570,7 @@
       var idx = Number(rerollBtn.getAttribute('data-reroll'));
       var stashRef = boonView.source === 'stash' ? boonView.stashIndex : undefined;
       var res = game.rerollBoon(idx, stashRef);
-      if (!res.ok) { setBoonHint(res.message || '无法刷新'); return; }
+      if (!res.ok) { setBoonHint(uiDna(res.message) || '无法刷新'); return; }
       renderBoonLayer();
       writeAutosave();
       updateBoonBadge();
@@ -2355,7 +2582,7 @@
       var cidx = Number(chooseBtn.getAttribute('data-choose'));
       var stashRef2 = boonView.source === 'stash' ? boonView.stashIndex : undefined;
       var cres = game.chooseBoon(cidx, stashRef2);
-      if (!cres.ok) { setBoonHint(cres.message || '无法选择'); FX.sfx('deny'); return; }
+      if (!cres.ok) { setBoonHint(uiDna(cres.message) || '无法选择'); FX.sfx('deny'); return; }
       FX.sfx('buy');
       resolveBoonLayer();
     }
@@ -2364,7 +2591,7 @@
   boonStashBtn.addEventListener('click', function () {
     if (boonView.source === 'stash') return;
     var res = game.stashBoon();
-    if (!res.ok) { setBoonHint(res.message || '无法暂存'); FX.sfx('deny'); return; }
+    if (!res.ok) { setBoonHint(uiDna(res.message) || '无法暂存'); FX.sfx('deny'); return; }
     FX.sfx('gate');
     resolveBoonLayer();
   });
@@ -2372,12 +2599,16 @@
   boonWaiveBtn.addEventListener('click', function () {
     var stashRef = boonView.source === 'stash' ? boonView.stashIndex : undefined;
     var res = game.waiveBoon(stashRef);
-    if (!res.ok) { setBoonHint(res.message || '无法放弃'); FX.sfx('deny'); return; }
+    if (!res.ok) { setBoonHint(uiDna(res.message) || '无法放弃'); FX.sfx('deny'); return; }
     FX.sfx('deny');
     resolveBoonLayer();
   });
 
   boonBackBtn.addEventListener('click', backFromBoonLayer);
+  if (boonLaterBtn) boonLaterBtn.addEventListener('click', laterBoonLayer);
+  if (boonToast) boonToast.addEventListener('click', function () {
+    if (state.boonOffer) showBoonOffer(speed);
+  });
 
   function ownedBoonsSummaryHtml() {
     if (!state.boons.length) {
@@ -2407,7 +2638,7 @@
       html += '<div class="boon-owned-row" style="--accent:' + cat.color + '">' +
         '<span class="boon-owned-art">' + boonArtSvg(def.art || cat.art, cat.color) + '</span>' +
         '<div class="boon-owned-info">' +
-          '<div class="boon-owned-top"><b>' + def.name + '</b><span class="boon-owned-rar">' + rar.name + '</span><span class="boon-owned-cat">' + cat.name + '</span>' + (item.count > 1 ? '<span class="boon-owned-x">×' + item.count + '</span>' : '') + '</div>' +
+          '<div class="boon-owned-top"><b>' + def.name + '</b><span class="boon-owned-rar">' + rar.name + '</span><span class="boon-owned-cat">' + cat.name + '</span>' + (def.role ? '<span class="boon-role" data-role="' + treeEsc(def.role) + '">' + treeEsc(def.role) + '</span>' : '') + (item.count > 1 ? '<span class="boon-owned-x">×' + item.count + '</span>' : '') + '</div>' +
           '<p class="boon-owned-eff">' + eff.text + (eff.reduced ? ' <em>已折减（' + phaseName(phase) + ' ×' + eff.scale + '）</em>' : '') + '</p>' +
           '<p class="boon-owned-meta">初得于第 ' + item.day + ' 天 · ' + phaseName(item.phase) + '</p>' +
         '</div></div>';
@@ -2445,7 +2676,7 @@
   }
 
   function openBoonsFlow() {
-    if (menuLayerOpen() || !endingModal.hidden || !evolveModal.hidden || !boonLayer.hidden) return;
+    if (menuLayerOpen() || !endingModal.hidden || !evolveModal.hidden || !boonLayer.hidden || !intelModal.hidden) return;
     if (state.boonOffer) {
       showBoonOffer(speed);
       return;
@@ -2541,7 +2772,7 @@
 
   function applyAudioToggleUI() {
     var off = !!prefs.muted;
-    audioToggle.textContent = off ? '静' : '音';
+    audioToggle.textContent = off ? '静音' : '音效';
     audioToggle.classList.toggle('off', off);
     audioToggle.title = (off ? '恢复音乐与音效' : '静音音乐与音效') + '（M）';
   }
@@ -2575,6 +2806,7 @@
   document.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button') : null;
     if (!b || b.disabled || b === audioToggle) return;
+    if (typeof tutActive !== 'undefined' && tutActive && (b.id === 'openEvolve' || b.classList.contains('top-btn'))) hideTutorialSilently();
     FX.sfx('click');
   });
   FX.setMuted(!!prefs.muted);
@@ -2652,7 +2884,9 @@
     var order = ['easy', 'normal', 'hard'];
     for (var i = 0; i < order.length; i++) {
       var d = window.Engine.DIFFICULTIES[order[i]];
-      html += '<button type="button" role="radio" aria-checked="' + (setupPick.difficulty === d.id) + '" data-diff="' + d.id + '" class="' + (setupPick.difficulty === d.id ? 'active' : '') + '"><b>' + d.name + '</b><span>' + (DIFF_NOTES[d.id] || '') + '</span></button>';
+      var active = setupPick.difficulty === d.id;
+      var tip = '初始进化点 ' + d.startDna + ' · 进化点获取 ×' + d.dnaGain + ' · 警觉 ×' + d.awarenessMult + ' · 解药 ×' + d.cureMult + ' · 修士 ×' + d.cultivationMult;
+      html += '<button type="button" role="radio" aria-checked="' + active + '" data-diff="' + d.id + '" class="diff-card' + (active ? ' active' : '') + '" title="' + tip + '"><i class="diff-check" aria-hidden="true">✓</i><b>' + d.name + '</b><span>' + (DIFF_NOTES[d.id] || '') + '</span></button>';
     }
     setupDiffEl.innerHTML = html;
   }
@@ -2675,7 +2909,7 @@
     landSpreadMult: function (v) { return '陆路传播 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
     airSpreadMult: function (v) { return '空运传播 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
     seaSpreadMult: function (v) { return '海运传播 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
-    dnaMult: function (v) { return 'DNA 获取 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
+    dnaMult: function (v) { return '进化点获取 ' + (v >= 0 ? '+' : '') + Math.round(v * 100) + '%'; },
     envFlat: function (v) { return '环境传播 ' + (v >= 0 ? '+' : '') + (Math.round(v * 100) / 100); },
     wealthBonus: function (v) { return '富庶地区传播 ' + (v >= 0 ? '+' : '') + (Math.round(v * 100) / 100); },
     cureSlow: function (v) { return '解药推进 ' + (v > 0 ? '-' : '+') + Math.round(Math.abs(v) * 100) + '%'; },
@@ -2699,8 +2933,8 @@
     if (fx.type === 'boonWaiveMax') return '机缘放弃机会上限 +' + value + ' / 每局';
     if (fx.type === 'boonStashMax') return '机缘暂存队列上限 +' + value;
     if (fx.type === 'boonRerollPlus') return '机缘每卡刷新次数 +' + value;
-    if (fx.type === 'startDna') return '开局 DNA +' + value;
-    if (fx.type === 'dnaMult') return '局内 DNA 获取 +' + Math.round(value * 100) + '%';
+    if (fx.type === 'startDna') return '开局进化点 +' + value;
+    if (fx.type === 'dnaMult') return '局内进化点获取 +' + Math.round(value * 100) + '%';
     if (fx.type === 'qiGainMult') return '对局结算灵气 +' + Math.round(value * 100) + '%（首通不另乘）';
     if (fx.type === 'modifier') return metaModifierText(fx, lv);
     return '';
@@ -2708,11 +2942,11 @@
   function itemRarityName(id) { return (BOON.RARITIES[id] && BOON.RARITIES[id].name) || id; }
   function syncMetaUi() {
     var qi = metaRecord.qi || 0;
-    if (menuQiEl) menuQiEl.textContent = '灵气 ' + qi;
+    if (menuQiEl) menuQiEl.textContent = '局外灵气 ' + qi;
     if (shopQiEl) shopQiEl.textContent = String(qi);
     if (vaultQiEl) vaultQiEl.textContent = String(qi);
     if (setupBonusEl) {
-      var summary = META.summarizeBonuses(META.computeBonuses(metaRecord));
+      var summary = uiDna(META.summarizeBonuses(META.computeBonuses(metaRecord)));
       setupBonusEl.textContent = summary ? ('仓库加成 · ' + summary) : '仓库暂无装备加成 · 可在山门商店兑换';
       setupBonusEl.hidden = false;
     }
@@ -2739,7 +2973,7 @@
             '<span class="meta-rar">' + itemRarityName(item.rarity) + '</span>' +
             '<span class="meta-cat">' + (META.ITEM_CATEGORIES[item.category] || item.category) + '</span>' +
             '<span class="meta-lv">Lv.' + lv + ' / ' + maxLv + '</span></div>' +
-          '<p class="meta-desc">' + item.desc + '</p>' +
+          '<p class="meta-desc">' + uiDna(item.desc) + '</p>' +
           '<p class="meta-effect">' + (effectNow ? ('当前：' + effectNow + (effectNext ? ' → ' + effectNext : '')) : ('首层：' + metaEffectText(item, 1))) + '</p>' +
         '</div>' +
         '<div class="meta-side"><button type="button" class="buy-btn' + (check.ok ? '' : ' maxed') + '" data-shop-buy="' + item.id + '"' + (btnDisabled ? ' disabled' : '') + '>' + btnLabel + '</button></div>' +
@@ -2750,7 +2984,7 @@
   }
   function renderVault() {
     var bonuses = META.computeBonuses(metaRecord);
-    var summary = META.summarizeBonuses(bonuses);
+    var summary = uiDna(META.summarizeBonuses(bonuses));
     vaultSummaryEl.textContent = '装备加成：' + (summary || '暂无') + ' · 已通关 ' + (metaRecord.wins || 0) + ' 次 · 对局 ' + (metaRecord.runs || 0) + ' 局';
     var html = '';
     var ownedCount = 0;
@@ -2767,7 +3001,7 @@
           '<div class="meta-top"><span class="meta-name">' + item.name + '</span>' +
             '<span class="meta-rar">' + itemRarityName(item.rarity) + '</span>' +
             '<span class="meta-lv">Lv.' + lv + ' / ' + item.prices.length + '</span></div>' +
-          '<p class="meta-desc">' + item.desc + '</p>' +
+          '<p class="meta-desc">' + uiDna(item.desc) + '</p>' +
           '<p class="meta-effect">' + metaEffectText(item, lv) + '</p>' +
         '</div>' +
         '<div class="meta-side"><button type="button" class="btn-line" data-vault-toggle="' + item.id + '">' + (on ? '卸下' : '装备') + '</button></div>' +
@@ -2817,7 +3051,7 @@
     var res = META.buy(metaRecord, id);
     if (!res.ok) {
       FX.sfx('deny');
-      var reason = res.reason === 'qi' ? ('灵气不足（需要 ' + res.price + '）') : (res.message || '无法兑换');
+      var reason = res.reason === 'qi' ? ('灵气不足（需要 ' + res.price + '）') : (uiDna(res.message) || '无法兑换');
       shopMsgEl.textContent = reason;
       shopMsgEl.className = 'save-msg err';
       return;
@@ -2870,6 +3104,8 @@
       name: setupNameEl.value
     });
     closeMenuScreens();
+    syncBoonToast();
+    maybeStartTutorial();
   });
   menuResumeBtn.addEventListener('click', function () {
     var p = pendingSave();
@@ -2888,6 +3124,7 @@
       return;
     }
     closeMenuScreens();
+    syncBoonToast();
   });
   menuDelBtn.addEventListener('click', function () {
     if (!delArmed) { delArmed = true; menuDelBtn.textContent = '再点一次确认删除'; return; }
@@ -2921,6 +3158,7 @@
     try { window.localStorage.removeItem(META_KEY); } catch (e) { /* 忽略 */ }
     metaRecord = META.sanitize(null);
     prefs = {};
+    hideTutorialSilently();
     reduceMotionChk.checked = false;
     pauseOnPanelChk.checked = true;
     document.body.classList.remove('reduce-motion');
@@ -2959,7 +3197,7 @@
     if (fx.landSpreadMult) parts.push('陆路传播 ' + pct(fx.landSpreadMult));
     if (fx.airSpreadMult) parts.push('空运传播 ' + pct(fx.airSpreadMult));
     if (fx.seaSpreadMult) parts.push('海运传播 ' + pct(fx.seaSpreadMult));
-    if (fx.dnaMult) parts.push('DNA 获取 ' + pct(fx.dnaMult));
+    if (fx.dnaMult) parts.push('进化点获取 ' + pct(fx.dnaMult));
     if (fx.envFlat) parts.push('全环境传播 ' + pct(fx.envFlat));
     if (fx.wealthBonus) parts.push('富庶地区传播 ' + pct(fx.wealthBonus));
     if (fx.cureSlow) parts.push('解药研究 ' + pct(-fx.cureSlow));
@@ -2973,22 +3211,22 @@
   }
 
   // ---- 三系合一网状技能树（SVG 连线 + 节点图，可拖拽平移与缩放） ----
-  var TREE_W = 1240;
-  var TREE_H = 600;
-  var TREE_NODE_W = 96;
-  var TREE_NODE_H = 58;
-  var TREE_BRANCH_X = { spread: 210, symptom: 622, ability: 1034 };
-  var TREE_SEPS = [416, 828];
+  var TREE_W = 1346;
+  var TREE_H = 620;
+  var TREE_NODE_W = 125;
+  var TREE_NODE_H = 75;
+  var TREE_BRANCH_X = { spread: 195.5, symptom: 673, ability: 1150.5 };
+  var TREE_SEPS = [401, 945];
   var TREE_POS = {
-    zhangqi: { x: 210, y: 76 }, wuyuan: { x: 108, y: 180 }, yidao: { x: 210, y: 180 }, guchong: { x: 312, y: 180 },
-    hansui: { x: 57, y: 284 }, shizhang: { x: 159, y: 284 }, hanba: { x: 261, y: 284 }, lihuo: { x: 363, y: 284 },
-    yiling: { x: 261, y: 388 },
-    xiere: { x: 622, y: 76 }, xuanluo: { x: 469, y: 180 }, wuxiang: { x: 571, y: 180 }, lieyi: { x: 673, y: 180 }, yifen: { x: 775, y: 180 },
-    shigu: { x: 469, y: 284 }, xuesha: { x: 571, y: 284 }, mengyan: { x: 775, y: 284 },
-    yuanpo: { x: 775, y: 388 }, wensha: { x: 673, y: 492 },
-    yijing: { x: 1034, y: 76 }, shiyuan: { x: 932, y: 180 }, yinyang: { x: 1034, y: 180 }, xuanbing: { x: 1136, y: 180 },
-    danlu: { x: 881, y: 284 }, taichu: { x: 983, y: 284 }, fenhun: { x: 1085, y: 284 }, fulu: { x: 1187, y: 284 },
-    huoxin: { x: 1187, y: 388 }
+    zhangqi: { x: 195.5, y: 48 }, wuyuan: { x: 62.5, y: 166 }, yidao: { x: 195.5, y: 166 }, guchong: { x: 328.5, y: 166 },
+    hansui: { x: 62.5, y: 284 }, hanba: { x: 195.5, y: 284 }, lihuo: { x: 328.5, y: 284 },
+    shizhang: { x: 62.5, y: 402 }, yiling: { x: 328.5, y: 520 },
+    xiere: { x: 606.5, y: 48 }, xuanluo: { x: 473.5, y: 166 }, wuxiang: { x: 606.5, y: 166 }, lieyi: { x: 739.5, y: 166 }, yifen: { x: 872.5, y: 166 },
+    shigu: { x: 473.5, y: 284 }, xuesha: { x: 606.5, y: 284 }, mengyan: { x: 872.5, y: 284 },
+    yuanpo: { x: 872.5, y: 402 }, wensha: { x: 739.5, y: 520 },
+    yijing: { x: 1150.5, y: 48 }, xuanbing: { x: 1017.5, y: 166 }, shiyuan: { x: 1150.5, y: 166 }, yinyang: { x: 1283.5, y: 166 },
+    fulu: { x: 1017.5, y: 284 }, danlu: { x: 1150.5, y: 284 }, fenhun: { x: 1283.5, y: 284 },
+    huoxin: { x: 1017.5, y: 402 }, taichu: { x: 1150.5, y: 402 }
   };
   var treeView = { tx: 0, ty: 0, scale: 1 };
   var treePointers = {};
@@ -3196,12 +3434,12 @@
       buyLabel = '已满级';
       costHtml = '<span class="ud-cost maxed">已满级</span>';
     } else {
-      costHtml = '<span class="ud-cost' + (info.check.reason === 'dna' ? ' short' : '') + '">DNA ' + info.nextCost + '</span>';
+      costHtml = '<span class="ud-cost' + (info.check.reason === 'dna' ? ' short' : '') + '">进化点 ' + info.nextCost + '</span>';
       if (info.check.ok) {
         buyLabel = info.lvl > 0 ? '升至 Lv.' + (info.lvl + 1) : '解锁 Lv.1';
         btnDisabled = false;
       } else if (info.check.reason === 'dna') {
-        buyLabel = 'DNA 不足';
+        buyLabel = '进化点不足';
       } else if (info.check.reason === 'requires') {
         buyLabel = '前置未满';
       } else if (info.check.reason === 'excluded') {
@@ -3211,7 +3449,7 @@
     var statusText;
     if (info.maxed) statusText = '此节点已修至圆满。';
     else if (info.check.ok) statusText = info.lvl > 0 ? '已悟 ' + info.lvl + ' 级，可继续参悟下一级。' : '条件已满足，可立即参悟。';
-    else statusText = info.check.message || '当前不可参悟。';
+    else statusText = uiDna(info.check.message) || '当前不可参悟。';
 
     upgradeDetail.innerHTML =
       '<div class="ud-top">' +
@@ -3255,7 +3493,7 @@
     if (costEl) {
       costEl.classList.toggle('short', !sinfo.maxed && sinfo.check.reason === 'dna');
       costEl.classList.toggle('maxed', sinfo.maxed);
-      costEl.textContent = sinfo.maxed ? '已满级' : ('DNA ' + sinfo.nextCost);
+      costEl.textContent = sinfo.maxed ? '已满级' : ('进化点 ' + sinfo.nextCost);
     }
     if (buyBtn) {
       var lbl = '不可用';
@@ -3264,7 +3502,7 @@
       else if (sinfo.check.ok) {
         lbl = sinfo.lvl > 0 ? '升至 Lv.' + (sinfo.lvl + 1) : '解锁 Lv.1';
         dis = false;
-      } else if (sinfo.check.reason === 'dna') lbl = 'DNA 不足';
+      } else if (sinfo.check.reason === 'dna') lbl = '进化点不足';
       else if (sinfo.check.reason === 'requires') lbl = '前置未满';
       else if (sinfo.check.reason === 'excluded') lbl = '互斥';
       buyBtn.disabled = dis;
@@ -3274,7 +3512,7 @@
       var stxt;
       if (sinfo.maxed) stxt = '此节点已修至圆满。';
       else if (sinfo.check.ok) stxt = sinfo.lvl > 0 ? '已悟 ' + sinfo.lvl + ' 级，可继续参悟下一级。' : '条件已满足，可立即参悟。';
-      else stxt = sinfo.check.message || '当前不可参悟。';
+      else stxt = uiDna(sinfo.check.message) || '当前不可参悟。';
       statusEl.textContent = stxt;
       statusEl.classList.toggle('ok', !!sinfo.check.ok);
       statusEl.classList.toggle('warn', !sinfo.check.ok && (sinfo.check.reason === 'requires' || sinfo.check.reason === 'excluded'));
@@ -3287,7 +3525,46 @@
   }
 
   function applyTreeView() {
+    clampTreePan();
     upgradeWorld.style.transform = 'translate(' + treeView.tx.toFixed(2) + 'px,' + treeView.ty.toFixed(2) + 'px) scale(' + treeView.scale.toFixed(4) + ')';
+  }
+
+  // 平移边界：整图小于视口时强制居中；大于视口时至少保留 pad 内边距在视口内，拖不出画
+  function clampTreePan() {
+    var size = treeViewportSize();
+    if (!size.w || !size.h) return;
+    var tw = TREE_W * treeView.scale;
+    var th = TREE_H * treeView.scale;
+    var padX = Math.max(20, Math.min(64, size.w * 0.12));
+    var padY = Math.max(20, Math.min(56, size.h * 0.10));
+    if (tw <= size.w) treeView.tx = (size.w - tw) / 2;
+    else treeView.tx = Math.max(size.w - tw - padX, Math.min(padX, treeView.tx));
+    if (th <= size.h) treeView.ty = (size.h - th) / 2;
+    else treeView.ty = Math.max(size.h - th - padY, Math.min(padY, treeView.ty));
+  }
+
+  // 回根：选中当前分支的根节点，并把根节点移回视口内可见位置
+  function focusTreeRoot() {
+    var branch = (selectedUpgradeId && UPG.byId[selectedUpgradeId]) ? UPG.byId[selectedUpgradeId].branch : 'symptom';
+    var list = UPG.UPGRADES.filter(function (u) { return u.branch === branch; });
+    var rootId = null;
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i].requires) { rootId = list[i].id; break; }
+    }
+    if (!rootId) rootId = pickBranchUpgrade(branch);
+    if (rootId) {
+      selectedUpgradeId = rootId;
+      renderUpgradeTree();
+      selectUpgrade(rootId);
+    }
+    var size = treeViewportSize();
+    if (!size.w || !size.h) return;
+    if (isTreeNarrow()) { centerOnBranch(branch); return; }
+    var s = treeView.scale;
+    var rootPos = treePos(rootId || pickDefaultUpgrade());
+    treeView.tx = size.w / 2 - rootPos.x * s;
+    treeView.ty = size.h * 0.34 - rootPos.y * s;
+    applyTreeView();
   }
 
   function clampTreeScale(s) {
@@ -3299,7 +3576,7 @@
     if (!size.w || !size.h) return;
     if (isTreeNarrow()) {
       var branch = (selectedUpgradeId && UPG.byId[selectedUpgradeId]) ? UPG.byId[selectedUpgradeId].branch : 'symptom';
-      treeView.scale = 0.86;
+      treeView.scale = 0.96;
       treeView.tx = size.w / 2 - TREE_BRANCH_X[branch] * treeView.scale;
       treeView.ty = 0;
     } else {
@@ -3521,9 +3798,10 @@
   evolveZoomIn.addEventListener('click', function () { zoomTreeCenter(1.18); });
   evolveZoomOut.addEventListener('click', function () { zoomTreeCenter(1 / 1.18); });
   evolveZoomReset.addEventListener('click', function () { fitTreeView(); });
+  if (evolveZoomRoot) evolveZoomRoot.addEventListener('click', focusTreeRoot);
 
   function openEvolve() {
-    if (!evolveModal.hidden) return;
+    if (!evolveModal.hidden || !intelModal.hidden) return;
     pauseForPanel();
     resetTreePointerState();
     suppressTreeClick = false;
@@ -3551,11 +3829,9 @@
   function setSpeed(s) {
     if (s > 0 && isSpeedLocked()) {
       s = 0;
-      mapHint.textContent = state.boonOffer
-        ? '机缘临身，先作抉择'
-        : (state.phase === 'choice'
-          ? '三界抉择之时，天机暂驻'
-          : '尚未择定零号疫区 · 请先点击地图上的地区并设为起点');
+      mapHint.textContent = state.phase === 'choice'
+        ? '三界抉择之时，天机暂驻'
+        : '尚未择定零号疫区 · 请先点击地图上的地区并设为起点';
     }
     speed = s;
     if (renderer) renderer.setFlowSpeed(s === 0 ? 0.35 : s === 1 ? 1 : s === 2 ? 1.75 : 2.7);
@@ -3592,6 +3868,23 @@
       }
       return;
     }
+    if (tutLayer && !tutLayer.hidden) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        endTutorial(true);
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        tutAdvance();
+        return;
+      }
+      // 其它按键放行：调速、暂停与弹层快捷键照常可用；开弹层前收起引导
+      if (e.key === 'e' || e.key === 'E' || e.key === 't' || e.key === 'T' || e.key === 'b' || e.key === 'B' ||
+          e.key === 'c' || e.key === 'C' || e.key === 'h' || e.key === 'H' || e.key === 's' || e.key === 'S') {
+        hideTutorialSilently();
+      }
+    }
     if (!realmLayer.hidden) {
       if (e.key === 'Escape') disarmRealmConfirm();
       return;
@@ -3605,9 +3898,17 @@
       return;
     }
     if (!boonLayer.hidden) {
-      if (e.key === 'Escape' && boonView.source === 'stash') {
+      if (e.key === 'Escape') {
         e.preventDefault();
-        backFromBoonLayer();
+        if (boonView.source === 'stash') backFromBoonLayer();
+        else laterBoonLayer();
+      }
+      return;
+    }
+    if (!intelModal.hidden) {
+      if (e.key === 'Escape' || e.key === 't' || e.key === 'T') {
+        e.preventDefault();
+        closeIntelModal();
       }
       return;
     }
@@ -3666,6 +3967,9 @@
     } else if (e.key === 'h' || e.key === 'H') {
       e.preventDefault();
       openHelpModal();
+    } else if (e.key === 't' || e.key === 'T') {
+      e.preventDefault();
+      openIntelModal();
     } else if (e.key === 'Escape') {
       hideEventToast();
     }
@@ -3686,7 +3990,7 @@
     if (!lastTs) lastTs = ts;
     var dt = Math.min(0.25, (ts - lastTs) / 1000);
     lastTs = ts;
-    if (speed > 0 && state.status === 'playing' && state.startRegion && state.phase !== 'choice' && !state.boonOffer) {
+    if (speed > 0 && state.status === 'playing' && state.startRegion && state.phase !== 'choice') {
       accumulator += dt * daysPerSecondAt1x * (speed === 1 ? 1 : speed === 2 ? 2 : 3.5);
       var advanced = false;
       var whileGuard = 0;
@@ -3696,17 +4000,18 @@
         advanced = true;
         if (state.status !== 'playing' || state.phase === 'choice') break;
         if (state.omens.length > lastOmenCount) break;
-        if (state.boonOffer) break;
       }
       if (advanced) {
         updateStats();
         updateTracker();
         updateNews();
         updateEventToast();
+        recordTrendPoint();
         if (isRealmPhase()) renderRealm(ts); else renderer.render();
         renderInfoPanel();
         if (!evolveModal.hidden) refreshUpgradeTreeLive();
         if (!cultivatorsModal.hidden) renderCultivators();
+        if (!intelModal.hidden) renderIntelModal();
         var newOmens = state.omens.slice(lastOmenCount);
         lastOmenCount = state.omens.length;
         if (state.status !== 'playing') {
@@ -3725,6 +4030,7 @@
           if (!helpModal.hidden) closeHelpModal();
           if (!cultivatorsModal.hidden) closeCultivatorsModal();
           if (!boonsModal.hidden) closeBoonsModal();
+          if (!intelModal.hidden) closeIntelModal();
           setSpeed(0);
           hideOmenLayer();
           omenQueue = [];
@@ -3733,10 +4039,11 @@
           updateHint();
         } else if (newOmens.length) {
           writeAutosave();
+          syncBoonToast();
           queueOmens(newOmens, speed);
         } else if (state.boonOffer) {
           writeAutosave();
-          showBoonOffer();
+          syncBoonToast();
         } else {
           writeAutosave();
         }
@@ -3750,6 +4057,439 @@
     }
     requestAnimationFrame(frame);
   }
+
+  // ---- 战况：趋势图 + 地区排行（T） ----
+  var TREND_COLORS = { ever: '#8A6A3A', I: '#C43628', D: '#4C463C', cure: '#3D6B78', aw: '#5E7F5A' };
+  var trendPoints = [];
+  var intelFilterMode = 'all';
+  var intelSortDesc = true;
+
+  function recordTrendPoint() {
+    if (state.status !== 'playing' || !state.startRegion || state.phase !== 'mortal') return;
+    var t = mortalTotals();
+    var pop = t.pop || 1;
+    var pt = {
+      day: state.day,
+      I: t.I / pop * 100,
+      ever: t.ever / pop * 100,
+      D: t.D / pop * 100,
+      aw: state.awareness,
+      cure: state.cureStarted ? state.cureProgress : null
+    };
+    var last = trendPoints[trendPoints.length - 1];
+    if (last && last.day === pt.day) trendPoints[trendPoints.length - 1] = pt;
+    else trendPoints.push(pt);
+    if (trendPoints.length > 1200) trendPoints.splice(0, trendPoints.length - 1200);
+  }
+
+  function resetTrend() {
+    trendPoints = [];
+    recordTrendPoint();
+    if (!intelModal.hidden) renderIntelModal();
+  }
+
+  function renderTrendLegend() {
+    if (!trendLegend) return;
+    var last = trendPoints.length ? trendPoints[trendPoints.length - 1] : null;
+    var items = [
+      ['ever', '累计感染率', last ? last.ever.toFixed(1) + '%' : '—'],
+      ['I', '当前感染率', last ? last.I.toFixed(1) + '%' : '—'],
+      ['D', '病亡率', last ? last.D.toFixed(1) + '%' : '—'],
+      ['cure', '解药进度', last ? (last.cure == null ? '未启动' : last.cure.toFixed(1) + '%') : '—'],
+      ['aw', '全球警觉', last ? last.aw.toFixed(1) : '—']
+    ];
+    var html = '';
+    for (var i = 0; i < items.length; i++) {
+      html += '<span class="tl-item"><i style="background:' + TREND_COLORS[items[i][0]] + '"></i>' + items[i][1] + ' <b>' + items[i][2] + '</b></span>';
+    }
+    trendLegend.innerHTML = html;
+  }
+
+  function renderTrendChart() {
+    if (!trendCanvas) return;
+    var wrap = trendCanvas.parentElement;
+    var w = wrap ? wrap.clientWidth : 0;
+    if (!w) return;
+    var h = w < 480 ? 200 : 244;
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    trendCanvas.width = Math.round(w * dpr);
+    trendCanvas.height = Math.round(h * dpr);
+    trendCanvas.style.width = w + 'px';
+    trendCanvas.style.height = h + 'px';
+    var ctx = trendCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    var pts = trendPoints;
+    var gridC = 'rgba(76,70,60,0.14)';
+    var textC = 'rgba(76,70,60,0.68)';
+    ctx.font = '10px sans-serif';
+    if (!pts.length) {
+      ctx.fillStyle = textC;
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('尚无采样：选好零号疫区并开始推进后，此处逐日绘制曲线。', w / 2, h / 2);
+      return;
+    }
+    var padL = 36, padR = 10, padT = 10, gap = 20, padB = 20;
+    var plotW = Math.max(10, w - padL - padR);
+    var topH = Math.round((h - padT - padB - gap) * 0.64);
+    var botH = h - padT - padB - gap - topH;
+    var topY = padT;
+    var botY = padT + topH + gap;
+    var d0 = pts[0].day;
+    var d1 = pts[pts.length - 1].day;
+    if (d1 <= d0) d1 = d0 + 1;
+    function xOf(day) { return padL + (day - d0) / (d1 - d0) * plotW; }
+    function yOf(v, top, hh) { return top + hh - Math.max(0, Math.min(100, v)) / 100 * hh; }
+    var ticks = [0, 25, 50, 75, 100];
+    for (var ti = 0; ti < ticks.length; ti++) {
+      var yy = yOf(ticks[ti], topY, topH);
+      ctx.strokeStyle = gridC;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, yy + 0.5); ctx.lineTo(padL + plotW, yy + 0.5); ctx.stroke();
+      ctx.fillStyle = textC;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ticks[ti] + '%', padL - 5, yy);
+    }
+    var bticks = [0, 50, 100];
+    for (var bi = 0; bi < bticks.length; bi++) {
+      var by = yOf(bticks[bi], botY, botH);
+      ctx.strokeStyle = gridC;
+      ctx.beginPath(); ctx.moveTo(padL, by + 0.5); ctx.lineTo(padL + plotW, by + 0.5); ctx.stroke();
+      ctx.fillStyle = textC;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(bticks[bi]), padL - 5, by);
+    }
+    var K = window.Engine.constants || {};
+    var cumGate = (K.CHOICE_CUM_RATIO != null ? K.CHOICE_CUM_RATIO : 0.5) * 100;
+    var awGate = K.CURE_START_AWARENESS != null ? K.CURE_START_AWARENESS : 20;
+    function dashed(y, color, label) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y + 0.5); ctx.lineTo(padL + plotW, y + 0.5); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = color;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.font = '10px sans-serif';
+      ctx.fillText(label, padL + 4, y - 2);
+    }
+    dashed(yOf(cumGate, topY, topH), 'rgba(138,106,58,0.8)', '三界抉择门槛 ' + Math.round(cumGate) + '%');
+    dashed(yOf(awGate, botY, botH), 'rgba(61,107,120,0.8)', '解药启动线 ' + awGate);
+    ctx.lineWidth = 1.8;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    function series(getter, color) {
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      var started = false;
+      var lx = null, ly = null;
+      for (var i = 0; i < pts.length; i++) {
+        var v = getter(pts[i]);
+        if (v == null || !isFinite(v)) { started = false; continue; }
+        var x = xOf(pts[i].day), y = yOf(v, topY, topH);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        lx = x; ly = y;
+      }
+      ctx.stroke();
+      if (lx != null) {
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(lx, ly, 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    series(function (p) { return p.ever; }, TREND_COLORS.ever);
+    series(function (p) { return p.I; }, TREND_COLORS.I);
+    series(function (p) { return p.D; }, TREND_COLORS.D);
+    series(function (p) { return p.cure; }, TREND_COLORS.cure);
+    ctx.strokeStyle = TREND_COLORS.aw;
+    ctx.beginPath();
+    var sw = false;
+    var ax = null, ay = null;
+    for (var ai = 0; ai < pts.length; ai++) {
+      var axv = xOf(pts[ai].day), ayv = yOf(pts[ai].aw, botY, botH);
+      if (!sw) { ctx.moveTo(axv, ayv); sw = true; } else ctx.lineTo(axv, ayv);
+      ax = axv; ay = ayv;
+    }
+    ctx.stroke();
+    if (ax != null) {
+      ctx.fillStyle = TREND_COLORS.aw;
+      ctx.beginPath(); ctx.arc(ax, ay, 2.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle = textC;
+    ctx.font = '10px sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText('第 ' + d0 + ' 天', padL, botY + botH + 4);
+    ctx.textAlign = 'right';
+    ctx.fillText('第 ' + d1 + ' 天', padL + plotW, botY + botH + 4);
+    ctx.textAlign = 'left';
+    ctx.fillText('上：占比 / 解药进度', padL + 4, topY + 2);
+    ctx.fillText('下：全球警觉', padL + 4, botY + 2);
+  }
+
+  function intelRegionRowsHtml() {
+    var frozen = isRealmPhase() || state.phase === 'choice';
+    var rows = [];
+    var cleanN = 0, activeN = 0;
+    for (var i = 0; i < state.regions.length; i++) {
+      var r = state.regions[i];
+      var meta = DATA.byId[r.id];
+      if (!meta) continue;
+      var grp = groupById[meta.group];
+      var pop = r.pop || 1;
+      var rate = r.I / pop * 100;
+      var stKey, stTxt;
+      if (r.I > 0.5) { stKey = 'active'; stTxt = '染疫中'; activeN++; }
+      else if (r.infectedEver) { stKey = 'recovered'; stTxt = '曾染已愈'; }
+      else { stKey = 'clean'; stTxt = '未染疫'; cleanN++; }
+      rows.push({ id: r.id, name: meta.name, color: grp ? grp.color : '#666', rate: rate, I: r.I, pop: pop, stKey: stKey, stTxt: stTxt, prot: r.protectionLevel || 0 });
+    }
+    if (intelFilterMode === 'clean') rows = rows.filter(function (x) { return x.stKey === 'clean'; });
+    else if (intelFilterMode === 'active') rows = rows.filter(function (x) { return x.stKey === 'active'; });
+    rows.sort(function (a, b) {
+      var d = intelSortDesc ? (b.rate - a.rate) : (a.rate - b.rate);
+      if (d !== 0) return d;
+      return b.pop - a.pop;
+    });
+    var html = '<div class="ir-summary">' + (frozen ? '人界地区（进入两界时定格） · ' : '') +
+      '共 ' + state.regions.length + ' 地区 · 未染疫 ' + cleanN + ' · 染疫中 ' + activeN + '</div>';
+    if (!rows.length) {
+      var empty = intelFilterMode === 'clean' ? '所有地区都曾被疫气波及。' : intelFilterMode === 'active' ? '当前没有仍在染疫的地区。' : '暂无地区数据。';
+      html += '<p class="meta-empty">' + empty + '</p>';
+      return html;
+    }
+    html += '<div class="ir-list">';
+    for (var k = 0; k < rows.length; k++) {
+      var x = rows[k];
+      if (frozen) {
+        html += '<div class="intel-row is-frozen">' +
+          '<span class="ir-dot" style="background:' + x.color + '"></span>' +
+          '<span class="ir-name">' + treeEsc(x.name) + '</span>' +
+          '<span class="ir-state st-' + x.stKey + '">' + x.stTxt + '</span>' +
+          '<span class="ir-rate">' + x.rate.toFixed(1) + '%</span>' +
+          '<span class="ir-pop">' + fmtNum(Math.round(x.I)) + ' / ' + fmtNum(x.pop) + '</span>' +
+          '<span class="ir-prot">防疫 ' + x.prot + '</span>' +
+        '</div>';
+      } else {
+        html += '<button type="button" class="intel-row" data-intel-region="' + x.id + '" title="点击在地图上查看 ' + treeEsc(x.name) + '">' +
+          '<span class="ir-dot" style="background:' + x.color + '"></span>' +
+          '<span class="ir-name">' + treeEsc(x.name) + '</span>' +
+          '<span class="ir-state st-' + x.stKey + '">' + x.stTxt + '</span>' +
+          '<span class="ir-rate">' + x.rate.toFixed(1) + '%</span>' +
+          '<span class="ir-pop">' + fmtNum(Math.round(x.I)) + ' / ' + fmtNum(x.pop) + '</span>' +
+          '<span class="ir-prot">防疫 ' + x.prot + '</span>' +
+        '</button>';
+      }
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function syncIntelControls() {
+    if (intelFilter) {
+      var btns = intelFilter.querySelectorAll('button[data-intel-filter]');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].classList.toggle('active', btns[i].getAttribute('data-intel-filter') === intelFilterMode);
+      }
+    }
+    if (intelSort) intelSort.textContent = '感染率 ' + (intelSortDesc ? '↓' : '↑');
+  }
+
+  function renderIntelModal() {
+    if (intelStatus) {
+      var t = mortalTotals();
+      if (isRealmPhase()) {
+        intelStatus.textContent = '两界战局 · 第 ' + state.day + ' 天 · 人界地区已定格';
+      } else if (state.phase === 'choice') {
+        intelStatus.textContent = '三界抉择 · 第 ' + state.day + ' 天 · 人界数据已定格';
+      } else {
+        intelStatus.textContent = '第 ' + state.day + ' 天 · 当前感染率 ' + pctTxt(t.I, t.pop) + ' · 累计 ' + pctTxt(t.ever, t.pop) + ' · 解药 ' + (state.cureStarted ? state.cureProgress.toFixed(1) + '%' : '未启动');
+      }
+    }
+    renderTrendLegend();
+    renderTrendChart();
+    if (trendNote) {
+      trendNote.textContent = (isRealmPhase() || state.phase === 'choice')
+        ? '自本局载入起逐日采样（不写入存档）· 进入两界/抉择后人界数据定格，不再新增采样点。'
+        : '自本局载入起逐日采样（不写入存档）· 口径：累计感染率 = 历染人次 ÷ 人界总人口；当前感染率、病亡率 ÷ 人界总人口；解药未启动时该线留空。';
+    }
+    syncIntelControls();
+    if (intelRegionList) intelRegionList.innerHTML = intelRegionRowsHtml();
+  }
+
+  function openIntelModal() {
+    if (menuLayerOpen() || !intelModal.hidden) return;
+    if (!endingModal.hidden || !helpModal.hidden || !saveModal.hidden || !cultivatorsModal.hidden ||
+        !boonsModal.hidden || !evolveModal.hidden || !boonLayer.hidden || !omenLayer.hidden || !realmLayer.hidden) return;
+    if (tutLayer && !tutLayer.hidden) return;
+    pauseForPanel();
+    renderIntelModal();
+    intelModal.hidden = false;
+    syncBoonToast();
+  }
+
+  function closeIntelModal() {
+    if (intelModal.hidden) return;
+    intelModal.hidden = true;
+    resumeAfterPanel();
+    syncBoonToast();
+  }
+
+  if (openIntelBtn) openIntelBtn.addEventListener('click', openIntelModal);
+  if (closeIntelBtn) closeIntelBtn.addEventListener('click', closeIntelModal);
+  if (intelModal) intelModal.addEventListener('pointerdown', function (e) {
+    if (e.target === intelModal) closeIntelModal();
+  });
+  if (intelFilter) intelFilter.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-intel-filter]');
+    if (!btn) return;
+    intelFilterMode = btn.getAttribute('data-intel-filter');
+    syncIntelControls();
+    if (intelRegionList) intelRegionList.innerHTML = intelRegionRowsHtml();
+  });
+  if (intelSort) intelSort.addEventListener('click', function () {
+    intelSortDesc = !intelSortDesc;
+    syncIntelControls();
+    if (intelRegionList) intelRegionList.innerHTML = intelRegionRowsHtml();
+  });
+  if (intelRegionList) intelRegionList.addEventListener('click', function (e) {
+    var row = e.target.closest('button[data-intel-region]');
+    if (!row || isRealmPhase()) return;
+    var id = row.getAttribute('data-intel-region');
+    closeIntelModal();
+    if (DATA.byId[id]) {
+      selectedId = id;
+      renderer.setSelected(id);
+      renderer.render();
+      renderInfoPanel();
+      FX.sfx('select');
+    }
+  });
+
+  // ---- 新手引导（首次从举疫旗开局出现一次，可跳过） ----
+  var tutActive = false;
+  var tutIdx = 0;
+  var tutSpot = null;
+  var tutSteps = [
+    { sel: '#mapWrap', id: 'map', title: '择一处零号疫区', text: '在左侧地图上点选任意地区，再点信息面板里的「设为起点」。选定后推演才会开始；开局前还可改选。', pos: 'bottom' },
+    { sel: '#speedBox', id: 'speed', title: '掌控推演快慢', text: '按「1× / 2× / 3×」推进天数，空格可随时暂停。推演每推进一日，疫情就演化一日。', pos: 'bottom' },
+    { sel: '.stat.dna', id: 'dna', title: '攒进化点', text: '设为起点后每日自动进账保底滴流与病例收入，进化点下方会显示「+x/日」；悬停可看真实公式。', pos: 'bottom' },
+    { sel: '#openEvolve', id: 'evolve', title: '三系进化', text: '点「进化」或按 E 打开技能树：传播、症状、能力。进化点足够且前置已满时，按钮上会出现可买数量角标。', pos: 'right' },
+    { sel: '.tracker', id: 'cure', title: '警觉与解药', text: '感染与病亡会推高全球警觉；警觉到 20、或现存感染率达 0.3%、或病亡率达 0.1% 时联合解药启动，进度到 100% 即失败。按 T 可看趋势图与地区排行。', pos: 'bottom' }
+  ];
+
+  function ensureTutSpot() {
+    if (tutSpot || !tutLayer) return;
+    tutSpot = document.createElement('div');
+    tutSpot.className = 'tut-spot';
+    tutSpot.setAttribute('aria-hidden', 'true');
+    if (tutCard && tutCard.parentNode === tutLayer) tutLayer.insertBefore(tutSpot, tutCard);
+    else tutLayer.appendChild(tutSpot);
+  }
+
+  function positionTutorial() {
+    if (!tutActive || !tutLayer || tutLayer.hidden) return;
+    var step = tutSteps[tutIdx];
+    if (!step) return;
+    var el = document.querySelector(step.sel);
+    if (!el) return;
+    var r = el.getBoundingClientRect();
+    var pad = 6;
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var sl = Math.max(3, r.left - pad);
+    var st = Math.max(3, r.top - pad);
+    var sw = Math.max(0, Math.min(vw - 6, r.width + pad * 2));
+    var sh = Math.max(0, Math.min(vh - 6, r.height + pad * 2));
+    ensureTutSpot();
+    if (tutSpot) {
+      tutSpot.style.left = sl + 'px';
+      tutSpot.style.top = st + 'px';
+      tutSpot.style.width = sw + 'px';
+      tutSpot.style.height = sh + 'px';
+    }
+    if (!tutCard) return;
+    var cw = tutCard.offsetWidth || Math.min(360, vw - 24);
+    var ch = tutCard.offsetHeight || 190;
+    var left, top;
+    if (vw <= 680) {
+      left = (vw - cw) / 2;
+      top = st + sh + 12;
+      if (top + ch > vh - 10) top = Math.max(10, st - ch - 12);
+    } else if (step.pos === 'left') {
+      left = sl - cw - 14;
+      top = st + sh / 2 - ch / 2;
+    } else if (step.pos === 'right') {
+      left = sl + sw + 14;
+      top = st + sh / 2 - ch / 2;
+    } else {
+      left = sl + sw / 2 - cw / 2;
+      top = st + sh + 14;
+      if (top + ch > vh - 10) top = Math.max(10, st - ch - 14);
+    }
+    left = Math.max(12, Math.min(vw - cw - 12, left));
+    top = Math.max(12, Math.min(vh - ch - 12, top));
+    tutCard.style.left = left + 'px';
+    tutCard.style.top = top + 'px';
+  }
+
+  function renderTutorial() {
+    var step = tutSteps[tutIdx];
+    if (!step) { endTutorial(true); return; }
+    if (tutStep) tutStep.textContent = '新手指引 ' + (tutIdx + 1) + ' / ' + tutSteps.length;
+    if (tutTitle) tutTitle.textContent = step.title;
+    if (tutText) tutText.textContent = step.text;
+    if (tutNextBtn) tutNextBtn.textContent = tutIdx === tutSteps.length - 1 ? '开始推演' : '下一步';
+    positionTutorial();
+  }
+
+  function startTutorial() {
+    if (tutActive || !tutLayer || prefs.tutorialDone) return;
+    tutActive = true;
+    tutIdx = 0;
+    tutLayer.hidden = false;
+    renderTutorial();
+  }
+
+  function endTutorial(markDone) {
+    tutActive = false;
+    if (tutLayer) tutLayer.hidden = true;
+    if (markDone) {
+      prefs.tutorialDone = true;
+      writePrefs(prefs);
+    }
+  }
+
+  function hideTutorialSilently() {
+    tutActive = false;
+    if (tutLayer) tutLayer.hidden = true;
+  }
+
+  function tutAdvance() {
+    if (!tutActive) return;
+    tutIdx += 1;
+    if (tutIdx >= tutSteps.length) { endTutorial(true); return; }
+    renderTutorial();
+  }
+
+  function maybeStartTutorial() {
+    if (prefs.tutorialDone) return;
+    if (state.status !== 'playing' || isRealmPhase() || state.phase !== 'mortal') return;
+    startTutorial();
+  }
+
+  if (tutNextBtn) tutNextBtn.addEventListener('click', tutAdvance);
+  if (tutSkipBtn) tutSkipBtn.addEventListener('click', function () { endTutorial(true); });
+  if (tutMask) tutMask.addEventListener('click', function (e) { e.stopPropagation(); });
+  window.addEventListener('resize', function () {
+    if (tutActive) positionTutorial();
+    if (intelModal && !intelModal.hidden) renderTrendChart();
+  });
 
   resetUiAfterLoad(false);
   if (!autoSavedAt) writeAutosave();
