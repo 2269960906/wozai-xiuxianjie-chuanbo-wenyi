@@ -5,6 +5,35 @@
   var MAP_W = 1000;
   var MAP_H = 1000 * 1024 / 1792; // 与 assets/world-map.jpg (1792x1024) 等比
   var TAU = Math.PI * 2;
+  var PULSE_DUR = 1.65;
+  // 感染四档（按现存感染占人口比例）：填充浓度、红圈线宽、外扩墨晕半径/浓度
+  var INF_TIERS = [
+    null,
+    { fill: 0.12, ringW: 3.0, halo: 4.0, haloA: 0.13, ring: '#C43628' },
+    { fill: 0.25, ringW: 3.35, halo: 6.5, haloA: 0.19, ring: '#C43628' },
+    { fill: 0.41, ringW: 3.7, halo: 9.0, haloA: 0.25, ring: '#B32E20' },
+    { fill: 0.58, ringW: 4.0, halo: 12.0, haloA: 0.31, ring: '#8E241A' }
+  ];
+  var ROUTE_LABELS = { land: '陆路', sea: '海路', air: '空路' };
+
+  function nowSec() {
+    if (typeof performance !== 'undefined' && performance.now) return performance.now() / 1000;
+    return Date.now() / 1000;
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
 
   function hexToRgba(hex, alpha) {
     var h = hex.replace('#', '');
@@ -42,6 +71,8 @@
     this._lastTs = 0;
     this._lastDraw = 0;
     this._pathCache = {};
+    this._prevInfected = null;
+    this._pulses = {};
 
     this._buildFlows();
 
@@ -319,6 +350,45 @@
     }
   };
 
+  // 现存感染占人口比例分四档：<0.2% / <2% / <12% / ≥12%
+  MapRenderer.prototype._infectionTier = function (st, reg) {
+    if (!st || !(st.I > 0)) return 0;
+    var ratio = st.I / Math.max(1, reg.pop);
+    if (ratio >= 0.12) return 4;
+    if (ratio >= 0.02) return 3;
+    if (ratio >= 0.002) return 2;
+    return 1;
+  };
+
+  // 跟踪感染状态跃迁，为新感染地区登记扩散脉冲
+  MapRenderer.prototype._trackInfection = function (stateById) {
+    var now = nowSec();
+    if (!this._prevInfected) {
+      this._prevInfected = {};
+      for (var id in stateById) {
+        if (Object.prototype.hasOwnProperty.call(stateById, id)) {
+          this._prevInfected[id] = !!(stateById[id] && stateById[id].I > 0);
+        }
+      }
+      return;
+    }
+    var reduced = this._reducedMotion();
+    for (var rid in stateById) {
+      if (!Object.prototype.hasOwnProperty.call(stateById, rid)) continue;
+      var inf = !!(stateById[rid] && stateById[rid].I > 0);
+      var was = !!this._prevInfected[rid];
+      if (inf && !was && !reduced) this._pulses[rid] = now;
+      if (!inf) delete this._pulses[rid];
+      this._prevInfected[rid] = inf;
+    }
+    if (reduced) { this._pulses = {}; return; }
+    for (var pid in this._pulses) {
+      if (Object.prototype.hasOwnProperty.call(this._pulses, pid) && now - this._pulses[pid] > PULSE_DUR) {
+        delete this._pulses[pid];
+      }
+    }
+  };
+
   MapRenderer.prototype.render = function () {
     var ctx = this.ctx;
     var w = this.cssW, h = this.cssH;
@@ -342,51 +412,124 @@
     var groupColor = {};
     for (var g = 0; g < this.data.GROUPS.length; g++) groupColor[this.data.GROUPS[g].id] = this.data.GROUPS[g].color;
 
-    // 航线
+    this._trackInfection(stateById);
+    var now = nowSec();
+    var focusId = this.hoverId || this.selectedId;
+
+    // 航线：常态墨色 30-40%；悬停/选中节点时其全部航线加粗加深，并在中点标注陆/海/空类型
     var routes = this.data.ROUTES;
+    var routeList = [];
     for (var k = 0; k < routes.length; k++) {
       var route = routes[k];
       var ra = this.data.byId[route.a], rb = this.data.byId[route.b];
       if (!ra || !rb) continue;
       var p1 = this.toScreen(ra.x, ra.y), p2 = this.toScreen(rb.x, rb.y);
-      var highlight = this.selectedId && (route.a === this.selectedId || route.b === this.selectedId);
-      var closed = this._isRouteClosed(route, stateById);
+      var ctrl = this._routeGeom(route, p1, p2);
+      routeList.push({
+        route: route,
+        p1: p1,
+        p2: p2,
+        ctrl: ctrl,
+        highlight: !!focusId && (route.a === focusId || route.b === focusId),
+        closed: this._isRouteClosed(route, stateById)
+      });
+    }
+
+    function strokeRoute(item, hi) {
+      var route = item.route, p1 = item.p1, p2 = item.p2, ctrl = item.ctrl;
       ctx.save();
       ctx.beginPath();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       if (route.type === 'land') {
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(p2.x, p2.y);
       } else {
-        var ctrl = this._routeGeom(route, p1, p2);
         ctx.moveTo(p1.x, p1.y);
         ctx.quadraticCurveTo(ctrl.cx, ctrl.cy, p2.x, p2.y);
       }
-      if (closed) {
+      if (item.closed) {
         ctx.setLineDash([1, 5]);
-        ctx.strokeStyle = highlight ? 'rgba(76,70,60,0.45)' : 'rgba(76,70,60,0.18)';
-        ctx.lineWidth = 1;
+        ctx.strokeStyle = hi ? 'rgba(76,70,60,0.78)' : 'rgba(76,70,60,0.26)';
+        ctx.lineWidth = hi ? 1.7 : 1.1;
       } else if (route.type === 'land') {
         ctx.setLineDash([]);
-        ctx.strokeStyle = highlight ? 'rgba(28,25,21,0.85)' : 'rgba(28,25,21,0.25)';
-        ctx.lineWidth = highlight ? 1.6 : 1;
+        ctx.strokeStyle = hi ? 'rgba(28,25,21,0.92)' : 'rgba(43,38,32,0.38)';
+        ctx.lineWidth = hi ? 2.6 : 1.3;
       } else if (route.type === 'air') {
-        ctx.setLineDash([2, 5]);
-        ctx.strokeStyle = highlight ? 'rgba(140,134,120,0.9)' : 'rgba(140,134,120,0.22)';
-        ctx.lineWidth = highlight ? 1.5 : 1;
+        ctx.setLineDash(hi ? [3, 5] : [2, 5]);
+        ctx.strokeStyle = hi ? 'rgba(58,52,42,0.92)' : 'rgba(43,38,32,0.32)';
+        ctx.lineWidth = hi ? 2.3 : 1.25;
       } else {
-        ctx.setLineDash([7, 5]);
-        ctx.strokeStyle = highlight ? 'rgba(46,155,230,0.9)' : 'rgba(46,155,230,0.22)';
-        ctx.lineWidth = highlight ? 1.5 : 1;
+        ctx.setLineDash(hi ? [8, 5] : [7, 5]);
+        ctx.strokeStyle = hi ? 'rgba(38,92,100,0.95)' : 'rgba(43,38,32,0.34)';
+        ctx.lineWidth = hi ? 2.5 : 1.35;
       }
       ctx.stroke();
       ctx.restore();
     }
 
+    for (var r1 = 0; r1 < routeList.length; r1++) {
+      if (!routeList[r1].highlight) strokeRoute(routeList[r1], false);
+    }
+
     // 人员流动（减少动效开关打开时停用）
     if (!this._reducedMotion()) this._drawFlows(stateById);
 
+    // 高亮航线（第二遍压在上层）+ 类型标注
+    var hiCount = 0;
+    for (var r2 = 0; r2 < routeList.length; r2++) {
+      if (!routeList[r2].highlight) continue;
+      hiCount++;
+      strokeRoute(routeList[r2], true);
+    }
+    if (hiCount > 0) {
+      var hiLabels = [];
+      ctx.font = '700 13px "LXGW WenKai", "FangSong", "Microsoft YaHei", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (var r3 = 0; r3 < routeList.length; r3++) {
+        var item = routeList[r3];
+        if (!item.highlight) continue;
+        var mid;
+        if (item.route.type === 'land') {
+          mid = { x: (item.p1.x + item.p2.x) / 2, y: (item.p1.y + item.p2.y) / 2 };
+        } else {
+          mid = quadAt(item.p1.x, item.p1.y, item.ctrl.cx, item.ctrl.cy, item.p2.x, item.p2.y, 0.5);
+        }
+        var txt = ROUTE_LABELS[item.route.type] || '';
+        var tw = ctx.measureText(txt).width;
+        var bw = Math.ceil(tw) + 12;
+        var bh = 20;
+        var cands = [[0, -10], [0, 10], [-bw * 0.5 - 6, 0], [bw * 0.5 + 6, 0], [0, -22], [0, 22]];
+        var placed = null;
+        for (var ci = 0; ci < cands.length; ci++) {
+          var bx = mid.x + cands[ci][0] - bw / 2;
+          var by = mid.y + cands[ci][1] - bh / 2;
+          var clash = false;
+          for (var li = 0; li < hiLabels.length; li++) {
+            var lb = hiLabels[li];
+            if (bx < lb.x + lb.w && bx + bw > lb.x && by < lb.y + lb.h && by + bh > lb.y) { clash = true; break; }
+          }
+          if (clash) continue;
+          placed = { x: bx, y: by, w: bw, h: bh };
+          break;
+        }
+        if (!placed) placed = { x: mid.x - bw / 2, y: mid.y - bh / 2 - 10, w: bw, h: bh };
+        hiLabels.push(placed);
+        roundRectPath(ctx, placed.x, placed.y, placed.w, placed.h, 4);
+        ctx.fillStyle = 'rgba(245,239,224,0.95)';
+        ctx.fill();
+        ctx.strokeStyle = item.closed ? 'rgba(76,70,60,0.55)' : (item.route.type === 'sea' ? 'rgba(38,92,100,0.72)' : 'rgba(43,38,32,0.62)');
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = item.closed ? '#4C463C' : (item.route.type === 'sea' ? '#1F4A52' : '#2B2620');
+        ctx.fillText(txt, placed.x + placed.w / 2, placed.y + placed.h / 2 + 0.5);
+      }
+    }
+
     // 地区节点（名称徽记图标）
-    var fontPx = Math.max(this.coarse ? 10 : 9, Math.min(12.5, 11.5 * scale + 3.4));
+    var fontPx = Math.max(this.coarse ? 11.5 : 12.5, Math.min(13.5, 12.8 * scale + 3.8));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     var drawnLabels = [];
@@ -400,18 +543,30 @@
       var rad = this._nodeRadius(reg);
       var selected = this.selectedId === reg.id;
       var hovered = this.hoverId === reg.id;
-      var infected = !!(st && st.I > 0);
+      var tier = this._infectionTier(st, reg);
+      var infected = tier > 0;
+      var tierMeta = INF_TIERS[tier];
 
-      // 外光晕
-      if (selected || hovered || infected) {
-        var glowColor = infected ? 'rgba(196,54,40,0.25)' : hexToRgba(color, 0.22);
+      // 外扩墨晕：档位越高半径越大、颜色越沉
+      if (tier > 0) {
+        var haloR = rad + tierMeta.halo + 3;
+        var hg = ctx.createRadialGradient(pos.x, pos.y, rad * 0.55, pos.x, pos.y, haloR);
+        hg.addColorStop(0, 'rgba(156,38,26,' + tierMeta.haloA.toFixed(3) + ')');
+        hg.addColorStop(0.62, 'rgba(156,38,26,' + (tierMeta.haloA * 0.62).toFixed(3) + ')');
+        hg.addColorStop(1, 'rgba(156,38,26,0)');
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, haloR, 0, TAU);
+        ctx.fillStyle = hg;
+        ctx.fill();
+      }
+      if (selected || hovered) {
         ctx.beginPath();
         ctx.arc(pos.x, pos.y, rad + (selected ? 7 : 4), 0, TAU);
-        ctx.fillStyle = glowColor;
+        ctx.fillStyle = hexToRgba(color, 0.2);
         ctx.fill();
       }
 
-      // 徽记底盘（纸色圆牌）
+      // 徽记底盘（纸色圆牌）+ 按档位叠加朱砂红填充
       ctx.beginPath();
       ctx.arc(pos.x, pos.y, rad, 0, TAU);
       var grad = ctx.createRadialGradient(pos.x - rad * 0.35, pos.y - rad * 0.4, rad * 0.12, pos.x, pos.y, rad);
@@ -424,8 +579,17 @@
       }
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.lineWidth = infected ? 2 : 1.7;
-      ctx.strokeStyle = infected ? '#C43628' : color;
+      if (tier > 0) {
+        var ov = ctx.createRadialGradient(pos.x - rad * 0.3, pos.y - rad * 0.35, rad * 0.08, pos.x, pos.y, rad);
+        ov.addColorStop(0, 'rgba(196,54,40,' + (tierMeta.fill * 0.72).toFixed(3) + ')');
+        ov.addColorStop(1, 'rgba(136,28,18,' + tierMeta.fill.toFixed(3) + ')');
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, rad, 0, TAU);
+        ctx.fillStyle = ov;
+        ctx.fill();
+      }
+      ctx.lineWidth = infected ? tierMeta.ringW : 1.7;
+      ctx.strokeStyle = infected ? tierMeta.ring : color;
       ctx.stroke();
 
       // 名称对应图标
@@ -478,6 +642,28 @@
         ctx.stroke();
       }
 
+      // 新感染扩散脉冲：墨晕外扩 + 双圈朱砂波纹（仅新晋感染地区触发）
+      var pulseStart = this._pulses[reg.id];
+      if (pulseStart != null && !this._reducedMotion()) {
+        var age = now - pulseStart;
+        if (age >= 0 && age <= PULSE_DUR) {
+          var prog = age / PULSE_DUR;
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, rad + 2 + prog * (rad + 18), 0, TAU);
+          ctx.fillStyle = 'rgba(170,42,30,' + ((1 - prog) * 0.13).toFixed(3) + ')';
+          ctx.fill();
+          for (var ph = 0; ph < 2; ph++) {
+            var rp = prog - ph * 0.3;
+            if (rp <= 0 || rp >= 1) continue;
+            ctx.beginPath();
+            ctx.arc(pos.x, pos.y, rad + 2 + rp * (rad + 22), 0, TAU);
+            ctx.strokeStyle = 'rgba(196,54,40,' + ((1 - rp) * 0.78).toFixed(3) + ')';
+            ctx.lineWidth = 2.8 * (1 - rp * 0.55);
+            ctx.stroke();
+          }
+        }
+      }
+
       // 标签（按人口优先级避让）
       var label = reg.name;
       ctx.font = '500 ' + fontPx.toFixed(1) + 'px "LXGW WenKai", "FangSong", "Microsoft YaHei", serif';
@@ -491,9 +677,9 @@
       }
       if (!overlap || selected || hovered) {
         drawnLabels.push(boxRect);
-        ctx.fillStyle = 'rgba(245,239,224,0.85)';
+        ctx.fillStyle = 'rgba(245,239,224,0.9)';
         ctx.fillRect(boxRect.x, boxRect.y, boxRect.w, boxRect.h);
-        ctx.fillStyle = selected ? '#1C1915' : (infected ? '#8E241A' : '#3A352C');
+        ctx.fillStyle = selected ? '#1C1915' : (infected ? '#8E241A' : '#2E2A23');
         ctx.fillText(label, lx, ly);
       }
     }
