@@ -1270,3 +1270,349 @@ body.reduce-motion .tree-edge { animation: none !important; transition: none !im
   .tree-detail .buy-btn { min-height: 32px; min-width: 96px; padding: 6px 12px; font-size: 12px; }
   .ud-desc { font-size: 11px; }
 }
+
+/* ==========================================================================
+   玩家实测观感修订（2026-12-28）：技能树 + 异象页 + 两界小标签（覆盖层）
+   ========================================================================== */
+
+/* 1. 技能树：节点 1.3×（125×75）、名称 14px、未解锁只降饱和、连线加深、已满足前置朱砂实线 */
+.evolve-modal {
+  width: min(1700px, calc(100vw - 16px));
+  height: min(94dvh, 864px);
+  max-height: 96dvh;
+  --branch-spread: #5E7F5A;
+  --branch-symptom: #C43628;
+  --branch-ability: #3D6B78;
+}
+#evolveModal { padding: 8px; }
+.evolve-head { padding: 10px 14px 6px; }
+.tree-tool { height: 32px; min-width: 32px; font-size: 15px; }
+.tree-tool-wide { font-size: 13px; padding: 0 10px; }
+.tree-tools .modal-close { width: 32px; height: 32px; font-size: 20px; }
+.tree-legend { padding: 4px 14px 6px; font-size: 13px; }
+.tree-branch-nav button { font-size: 13px; padding: 4px 11px; }
+.tree-branch-nav button.active[data-tree-branch="ability"] {
+  background: rgba(61, 107, 120, 0.13);
+  border-color: var(--branch-ability);
+  color: #2F5560;
+}
+.tree-hint { opacity: 1; }
+.tree-legend-dots .tlg { width: 10px; height: 10px; }
+.tlg-locked { background: #EAE1CE; border-color: #A79E8A; }
+.tlg-excluded { background: #E6DECB; border-color: #A9A08E; opacity: 1; }
+
+.tree-world, .tree-edges { width: 1346px; height: 620px; }
+.tree-edge { stroke: #8E8674; stroke-width: 2; opacity: 0.86; }
+.tree-edge[data-state="locked"] { stroke: #A39A86; stroke-dasharray: 4 5; opacity: 0.82; stroke-width: 1.9; }
+.tree-edge[data-state="open"],
+.tree-edge[data-branch="spread"][data-state="open"],
+.tree-edge[data-branch="symptom"][data-state="open"],
+.tree-edge[data-branch="ability"][data-state="open"] {
+  stroke: #C43628;
+  stroke-width: 2.6;
+  opacity: 1;
+  stroke-dasharray: none;
+}
+.tree-edge[data-state="owned"],
+.tree-edge[data-branch="spread"][data-state="owned"],
+.tree-edge[data-branch="symptom"][data-state="owned"],
+.tree-edge[data-branch="ability"][data-state="owned"] {
+  stroke: #8E241A;
+  stroke-width: 3;
+  opacity: 0.98;
+  stroke-dasharray: none;
+}
+
+.tree-col-sep { top: 40px; bottom: 18px; border-left: 1px dashed rgba(76, 70, 60, 0.34); }
+.tree-branch-label { top: 4px; font-size: 21px; }
+.tree-branch-label[data-branch="ability"] { color: #2F5560; }
+.tbl-count { font-size: 13px; }
+
+.tree-node {
+  width: 125px;
+  height: 75px;
+  padding: 0 6px 0 7px;
+  gap: 7px;
+  border-radius: 6px;
+  border: 1.5px solid #B6AC98;
+}
+.tree-node[data-branch="spread"] { --bc: #5E7F5A; --bc-ink: #3E5E3B; --bc-soft: rgba(94, 127, 90, 0.16); }
+.tree-node[data-branch="symptom"] { --bc: #C43628; --bc-ink: #9E2A20; --bc-soft: rgba(196, 54, 40, 0.14); }
+.tree-node[data-branch="ability"] { --bc: #3D6B78; --bc-ink: #2F5560; --bc-soft: rgba(61, 107, 120, 0.16); }
+.tn-seal {
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  font-size: 23px;
+}
+.tn-main { gap: 3px; }
+.tn-name { font-size: 14px; font-weight: 700; line-height: 1.18; }
+.tn-pips { height: 6px; gap: 3px; }
+.tn-pip { width: 9px; height: 4px; border-radius: 2px; }
+.tn-lvl { font-size: 11px; margin-left: 1px; }
+.tn-state { font-size: 13px; line-height: 1.15; }
+
+.tree-node[data-state="locked"] {
+  opacity: 1;
+  background: #EAE1CE;
+  border-color: #AFA691;
+  color: #4C463C;
+  filter: saturate(0.42);
+}
+.tree-node[data-state="locked"] .tn-name { color: #4C463C; }
+.tree-node[data-state="locked"] .tn-seal {
+  border-style: dashed;
+  background: rgba(140, 134, 120, 0.1);
+  color: #5E584C;
+}
+.tree-node[data-state="locked"] .tn-state { color: #6A6458; }
+.tree-node[data-state="excluded"] {
+  opacity: 0.82;
+  background: #E6DECB;
+  border-color: #A9A08E;
+  filter: grayscale(0.35) saturate(0.5);
+}
+.tree-node[data-state="available"] .tn-state { color: var(--bc-ink, #3E5E3B); font-weight: 700; }
+.tree-node[data-state="ready"] .tn-state { color: #8A6A1F; font-weight: 700; }
+.tree-node:hover { filter: none; }
+
+.tree-detail { padding: 10px 14px 10px; max-height: 34dvh; }
+.ud-seal { flex: 0 0 36px; width: 36px; height: 36px; font-size: 24px; }
+.ud-seal[data-branch="ability"] { background: #3D6B78; }
+.ud-name-row b { font-size: 17px; }
+.ud-branch { font-size: 13px; }
+.ud-lvl { font-size: 13px; }
+.ud-effect { font-size: 13px; line-height: 1.45; }
+.ud-cost { font-size: 13px; }
+.ud-desc { font-size: 13.5px; line-height: 1.6; }
+.ud-meta { font-size: 13px; gap: 5px 10px; }
+.ud-label { font-size: 13px; }
+.ud-chip { font-size: 13px; padding: 2px 8px; }
+.ud-status { font-size: 13px; }
+.ud-empty { font-size: 13px; }
+.tree-detail .buy-btn { font-size: 13px; padding: 7px 12px; }
+
+/* 2. 异象页：深蓝雷达同心环 → 墨晕 / 云纹扩散；副标对比度与标题平衡 */
+.omen-layer { transition: opacity 0.18s ease; }
+.omen-ring {
+  border: 1.5px solid rgba(var(--omen-a, 222, 208, 176), 0.5);
+  box-shadow: 0 0 46px rgba(var(--omen-b, 168, 132, 84), 0.3), inset 0 0 46px rgba(var(--omen-b, 168, 132, 84), 0.22);
+  filter: blur(0.6px);
+}
+.omen-layer[data-realm] {
+  --omen-a: 214, 200, 168;
+  --omen-b: 160, 146, 116;
+  --title-glow: 0 0 34px rgba(160, 146, 116, 0.55), 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+.omen-layer[data-realm="4"] {
+  background: radial-gradient(circle at 50% 44%, #2E2A22 0%, #1E1B16 56%, #13110D 100%);
+  --omen-a: 214, 200, 168;
+  --omen-b: 160, 146, 116;
+}
+.omen-layer[data-realm="5"] {
+  background: radial-gradient(circle at 50% 44%, #35302A 0%, #211D18 56%, #13110D 100%);
+  --omen-a: 226, 206, 164;
+  --omen-b: 168, 132, 84;
+}
+.omen-layer[data-realm="6"] {
+  background: radial-gradient(circle at 50% 44%, #2E2B2C 0%, #1B1919 56%, #100F0D 100%);
+  --omen-a: 198, 192, 196;
+  --omen-b: 130, 120, 140;
+}
+.omen-layer[data-realm="7"] {
+  background: radial-gradient(circle at 50% 44%, #352B24 0%, #1F1A15 56%, #110E0B 100%);
+  --omen-a: 212, 184, 158;
+  --omen-b: 150, 112, 96;
+}
+.omen-layer[data-realm="8"] {
+  background: radial-gradient(circle at 50% 44%, #3E3424 0%, #241D14 54%, #130F0A 100%);
+  --omen-a: 238, 212, 158;
+  --omen-b: 190, 140, 72;
+}
+.omen-layer[data-realm="9"] {
+  background: radial-gradient(circle at 50% 42%, #332C29 0%, #1C1816 54%, #0E0C0A 100%);
+  --omen-a: 222, 214, 198;
+  --omen-b: 168, 84, 62;
+}
+.omen-layer[data-realm="10"] {
+  background: radial-gradient(circle at 50% 44%, #45381F 0%, #241D12 50%, #110E0A 100%);
+  --omen-a: 248, 232, 188;
+  --omen-b: 212, 164, 96;
+}
+.omen-vortex {
+  background: repeating-conic-gradient(from 0deg, rgba(var(--omen-a), 0.2) 0deg 2.2deg, transparent 2.2deg 16deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 0%, rgba(0, 0, 0, 0.35) 16%, #000 38%, rgba(0, 0, 0, 0.5) 62%, transparent 76%);
+  mask-image: radial-gradient(circle, transparent 0%, rgba(0, 0, 0, 0.35) 16%, #000 38%, rgba(0, 0, 0, 0.5) 62%, transparent 76%);
+}
+.omen-vortex.v2 {
+  background: repeating-conic-gradient(from 40deg, rgba(var(--omen-b), 0.17) 0deg 1.2deg, transparent 1.2deg 22deg);
+}
+.omen-halo {
+  border: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(ellipse 48% 32% at 50% 46%, rgba(var(--omen-a), 0.3), rgba(var(--omen-a), 0.12) 46%, transparent 72%),
+    radial-gradient(ellipse 32% 19% at 31% 50%, rgba(var(--omen-b), 0.26), transparent 70%),
+    radial-gradient(ellipse 36% 21% at 69% 44%, rgba(var(--omen-b), 0.22), transparent 70%),
+    radial-gradient(ellipse 25% 15% at 50% 34%, rgba(var(--omen-a), 0.22), transparent 72%);
+  box-shadow: none;
+  filter: blur(2px);
+}
+.omen-halo::before {
+  border: 0;
+  background:
+    radial-gradient(circle at 50% 50%, transparent 34%, rgba(var(--omen-a), 0.3) 41%, rgba(var(--omen-a), 0.14) 50%, transparent 60%),
+    repeating-conic-gradient(from 0deg, rgba(var(--omen-a), 0.22) 0deg 9deg, transparent 9deg 30deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 28%, #000 42%, #000 58%, transparent 68%);
+  mask-image: radial-gradient(circle, transparent 28%, #000 42%, #000 58%, transparent 68%);
+  filter: blur(1.2px);
+}
+.omen-pillar {
+  background: linear-gradient(to bottom, transparent 0%, rgba(var(--omen-a), 0.08) 16%, rgba(255, 248, 230, 0.6) 46%, rgba(var(--omen-a), 0.76) 55%, rgba(var(--omen-a), 0.1) 86%, transparent 100%);
+}
+.omen-shock {
+  border-color: rgba(var(--omen-a), 0.58);
+  box-shadow: 0 0 40px rgba(var(--omen-b), 0.4), inset 0 0 46px rgba(var(--omen-b), 0.26);
+  filter: blur(0.4px);
+}
+.omen-bolt {
+  background: linear-gradient(to bottom, #FFF9EA 0%, rgba(var(--omen-a), 0.96) 24%, rgba(var(--omen-a), 0.82) 60%, rgba(var(--omen-b), 0.42) 100%);
+  filter: drop-shadow(0 0 6px rgba(var(--omen-a), 0.9)) drop-shadow(0 0 22px rgba(var(--omen-b), 0.72));
+}
+.omen-flash {
+  background: radial-gradient(circle at 50% 44%, rgba(255, 251, 238, 0.92) 0%, rgba(var(--omen-a), 0.56) 24%, rgba(var(--omen-b), 0.26) 50%, transparent 76%);
+}
+.omen-layer[data-realm] .omen-ring {
+  border-width: 1.5px;
+  border-color: rgba(var(--omen-a), 0.5);
+  box-shadow: 0 0 52px rgba(var(--omen-b), 0.34), inset 0 0 46px rgba(var(--omen-b), 0.24);
+  filter: blur(0.6px);
+}
+.omen-layer[data-realm] .omen-mote {
+  background: radial-gradient(circle, #F8F2E2 0%, rgba(var(--omen-a), 0.6) 55%, rgba(var(--omen-a), 0) 72%);
+}
+.omen-kicker {
+  font-size: 14px;
+  color: #E6D6B0;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
+}
+.omen-layer[data-realm] .omen-kicker {
+  color: rgba(var(--omen-a), 0.96);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+.omen-title {
+  text-wrap: balance;
+  max-width: 18em;
+  margin-inline: auto;
+  text-shadow: 0 0 30px rgba(226, 206, 164, 0.5), 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+.omen-clause {
+  display: inline-block;
+  white-space: nowrap;
+}
+.omen-layer[data-realm] .omen-title {
+  text-shadow: 0 0 34px rgba(var(--omen-b), 0.6), 0 2px 12px rgba(0, 0, 0, 0.65);
+}
+.omen-region {
+  font-size: 16px;
+  color: #F2E7CD;
+}
+.omen-layer[data-realm] .omen-region { color: rgba(246, 236, 214, 0.96); }
+.omen-sub {
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  color: rgba(238, 231, 216, 0.93);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+.omen-skip {
+  font-size: 13px;
+  padding: 7px 20px;
+  border-color: rgba(240, 232, 212, 0.56);
+  color: rgba(246, 241, 228, 0.94);
+}
+
+/* 静态版 / 减少动效：保留静态墨晕 + 云纹扩散构图 */
+.omen-layer.static[data-realm] {
+  background: radial-gradient(circle at 50% 44%, #38312A 0%, #211D17 58%, #13110D 100%);
+  --omen-a: 226, 206, 164;
+  --omen-b: 168, 132, 84;
+}
+.omen-layer.static[data-realm="4"] { background: radial-gradient(circle at 50% 44%, #2E2A22 0%, #1E1B16 56%, #13110D 100%); }
+.omen-layer.static[data-realm="6"] { background: radial-gradient(circle at 50% 44%, #2E2B2C 0%, #1B1919 56%, #100F0D 100%); }
+.omen-layer.static[data-realm="7"] { background: radial-gradient(circle at 50% 44%, #352B24 0%, #1F1A15 56%, #110E0B 100%); }
+.omen-layer.static[data-realm="8"] { background: radial-gradient(circle at 50% 44%, #3E3424 0%, #241D14 54%, #130F0A 100%); }
+.omen-layer.static[data-realm="9"] { background: radial-gradient(circle at 50% 42%, #332C29 0%, #1C1816 54%, #0E0C0A 100%); }
+.omen-layer.static[data-realm="10"] { background: radial-gradient(circle at 50% 44%, #45381F 0%, #241D12 50%, #110E0A 100%); }
+.omen-layer.static[data-realm] .omen-vortex {
+  display: block !important;
+  animation: none !important;
+  opacity: var(--vortex-op) !important;
+  transform: none !important;
+}
+.omen-layer.static[data-realm] .omen-halo {
+  display: block !important;
+  animation: none !important;
+  opacity: 0.9 !important;
+  transform: none !important;
+}
+.omen-layer.static[data-realm] .omen-halo::before { animation: none !important; }
+.omen-layer.static[data-realm] .omen-ring {
+  display: block !important;
+  animation: none !important;
+  opacity: 0.34 !important;
+}
+.omen-layer.static[data-realm] .omen-ring.r1 { transform: scale(0.7) !important; }
+.omen-layer.static[data-realm] .omen-ring.r2 { transform: scale(1.15) !important; }
+.omen-layer.static[data-realm] .omen-ring.r3 { transform: scale(1.65) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .omen-layer[data-realm] .omen-vortex { display: block !important; animation: none !important; opacity: var(--vortex-op) !important; }
+  .omen-layer[data-realm] .omen-halo { display: block !important; animation: none !important; opacity: 0.9 !important; }
+  .omen-layer[data-realm] .omen-halo::before { animation: none !important; }
+  .omen-layer[data-realm] .omen-ring { display: block !important; animation: none !important; opacity: 0.34 !important; }
+}
+
+/* 3. 两界小标签等顺手字号 */
+.rm-pill { font-size: 13px; }
+.ro-tag { font-size: 13px; }
+.ro-desc { font-size: 14px; }
+.ro-hover { font-size: 13px; }
+.realm-chosen-text { font-size: 14px; }
+.realm-chosen-note { font-size: 13px; }
+.realm-foot { font-size: 13px; }
+
+/* 4. 技能树窄屏 */
+@media (max-width: 699px) {
+  #evolveModal { padding: 6px 6px 0; }
+  .evolve-modal { width: 100%; height: auto; max-height: 94dvh; border-radius: 6px 6px 0 0; }
+  .evolve-head { padding: 9px 10px 6px; }
+  .evolve-head h2 { font-size: 19px; letter-spacing: 1px; }
+  .evolve-head .modal-dna { font-size: 13px; }
+  .evolve-head .modal-dna strong { font-size: 19px; }
+  .tree-tool { height: 30px; min-width: 30px; font-size: 14px; padding: 0 5px; }
+  .tree-tool-wide { padding: 0 8px; font-size: 13px; }
+  .tree-tools .modal-close { width: 30px; height: 30px; font-size: 19px; }
+  .tree-legend { padding: 3px 8px 6px; font-size: 13px; }
+  .tree-branch-nav button { padding: 4px 9px; font-size: 13px; }
+  .tree-viewport { height: 43dvh; min-height: 240px; max-height: 400px; }
+  .tree-detail { max-height: 34dvh; padding: 8px 10px 10px; }
+  .ud-seal { flex-basis: 32px; width: 32px; height: 32px; font-size: 21px; }
+  .ud-name-row b { font-size: 16px; }
+  .ud-branch, .ud-lvl, .ud-effect, .ud-cost, .ud-desc, .ud-meta,
+  .ud-label, .ud-chip, .ud-status, .ud-empty { font-size: 13px; }
+  .tree-detail .buy-btn { min-height: 34px; min-width: 96px; padding: 6px 12px; font-size: 13px; }
+}
+
+/* 5. 异象窄屏 */
+@media (max-width: 680px) {
+  .omen-content { padding: 18px; }
+  .omen-kicker { font-size: 13px; letter-spacing: 0.36em; text-indent: 0.36em; }
+  .omen-title { font-size: clamp(27px, 7.6vw, 36px); letter-spacing: 0.04em; max-width: 12em; }
+  .omen-region { font-size: 16px; }
+  .omen-sub { font-size: 13px; letter-spacing: 0.08em; }
+  .omen-skip { font-size: 13px; margin-top: 22px; }
+  .boon-kicker { font-size: 13px; }
+  .boon-title { font-size: 26px; }
+  .boon-sub { font-size: 13.5px; }
+}
