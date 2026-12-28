@@ -24,6 +24,9 @@ function infectUpTo(state, count) {
   if (state.totalInfectedEver < 1000) state.totalInfectedEver = 1000;
 }
 
+// 测试用：清除机缘冷却，使下一次里程碑立即可触发
+function readyBoon(state) { state.boonNextDay = -999; }
+
 function totals(state) {
   let S = 0, I = 0, R = 0, D = 0, pop = 0;
   for (const r of state.regions) {
@@ -353,8 +356,16 @@ test('M3：解药要等警觉达标才启动，推进到 100% 触发解药结局
     game.tick();
     if (!wasStarted && game.state.cureStarted) {
       startedDay = game.state.day;
-      assert.ok(game.state.awareness >= Engine.constants.CURE_START_AWARENESS, '警觉未达门槛不应启动解药');
+      const sumI = game.state.regions.reduce((a, r) => a + r.I, 0);
+      const sumD = game.state.regions.reduce((a, r) => a + r.D, 0);
+      const worldPop = game.state.regions.reduce((a, r) => a + r.pop, 0);
+      const byAwareness = game.state.awareness >= Engine.constants.CURE_START_AWARENESS;
+      const byCases = sumI / worldPop >= Engine.constants.CURE_WAKE_I_RATIO;
+      const byDeaths = sumD / worldPop >= Engine.constants.CURE_WAKE_D_RATIO;
+      assert.ok(byAwareness || byCases || byDeaths, '解药应以警觉达标或疫情规模唤醒启动');
       assert.ok(game.state.day > 1, '解药不应在开局立刻启动');
+      assert.ok(game.state.news.some(n => n.kind === 'milestone' && n.text.includes('联合丹阁正式启动解药研究')), '启动应播报原因');
+      assert.ok(game.state.cureDaily > 0, '启动后应有正的日增速');
     }
     if (!game.state.cureStarted) {
       sawNotStarted = true;
@@ -1450,14 +1461,17 @@ test('§5.8C：机缘里程碑三选一、单卡刷新去重、暂存上限与�
   assert.equal(game.state.boonOffer, null);
   assert.equal(game.stashBoon().ok, false);
 
+  readyBoon(game.state);
   infectUpTo(game.state, 5);
   game.tick();
   assert.equal(game.state.boonOffer.milestone, 5);
   assert.equal(game.stashBoon().ok, true);
+  readyBoon(game.state);
   infectUpTo(game.state, 10);
   game.tick();
   assert.equal(game.state.boonOffer.milestone, 10);
   assert.equal(game.stashBoon().ok, true);
+  readyBoon(game.state);
   infectUpTo(game.state, 15);
   game.tick();
   assert.equal(game.state.boonOffer.milestone, 15);
@@ -1483,11 +1497,13 @@ test('§5.8C：机缘里程碑三选一、单卡刷新去重、暂存上限与�
   assert.equal(game.waiveBoon().ok, true);
   assert.equal(game.state.boonWaiveUsed, 1);
   assert.equal(game.state.boonOffer, null);
+  readyBoon(game.state);
   infectUpTo(game.state, 20);
   game.tick();
   assert.equal(game.state.boonOffer.milestone, 20);
   assert.equal(game.waiveBoon().ok, true);
   assert.equal(game.state.boonWaiveUsed, 2);
+  readyBoon(game.state);
   infectUpTo(game.state, 25);
   game.tick();
   assert.equal(game.state.boonOffer.milestone, 25);
@@ -1622,6 +1638,7 @@ test('§5.8C：八档里程碑各触发一次，全境染疫后不再触发', ()
   game.state.totalInfectedEver = 1000;
   const msSeen = [];
   for (const ms of Engine.BOON_MILESTONES) {
+    readyBoon(game.state);
     infectUpTo(game.state, ms);
     game.tick();
     assert.ok(game.state.boonOffer, `里程碑 ${ms} 应触发`);
@@ -1638,7 +1655,10 @@ test('§5.8C：八档里程碑各触发一次，全境染疫后不再触发', ()
   infectUpTo(game.state, 36);
   game.tick();
   assert.equal(game.state.boonOffer, null);
-  // 37 个地区：进入三界抉择，不再触发机缘
+  // 37 个地区：累计感染率达复合门槛后进入三界抉择，不再触发机缘
+  const worldPop = game.state.regions.reduce((a, r) => a + r.pop, 0);
+  game.state.totalInfectedEver = Math.ceil(worldPop * Engine.constants.CHOICE_CUM_RATIO);
+  readyBoon(game.state);
   infectUpTo(game.state, 37);
   game.tick();
   assert.equal(game.state.phase, 'choice');
@@ -1651,12 +1671,14 @@ test('§5.8C：机缘状态随存档往返、坏档被拒绝、v2 旧档兼容',
   infectUpTo(game.state, 1);
   game.tick();
   assert.equal(game.stashBoon().ok, true);
+  readyBoon(game.state);
   infectUpTo(game.state, 5);
   game.tick();
   assert.ok(game.state.boonOffer);
   assert.equal(game.rerollBoon(0).ok, true);
   assert.equal(game.rerollBoon(2).ok, true);
   assert.equal(game.chooseBoon(1).ok, true);
+  readyBoon(game.state);
   infectUpTo(game.state, 10);
   game.tick();
   assert.ok(game.state.boonOffer);
@@ -1722,6 +1744,10 @@ test('§5.8C：机缘状态随存档往返、坏档被拒绝、v2 旧档兼容',
   delete v2.state.boonStash;
   delete v2.state.boonWaiveMax;
   delete v2.state.boonWaiveUsed;
+  delete v2.state.boonNextDay;
+  delete v2.state.dnaLastGain;
+  delete v2.state.awarenessDelta;
+  delete v2.state.awarenessNewsDay;
   delete v2.state.metaStartDna;
   delete v2.state.metaDnaMult;
   delete v2.state.qiSettled;
@@ -1844,17 +1870,17 @@ test('§5.8A2：灵气商店、仓库装备、旧数据清洗与开局加成', (
   const wg = Engine.createGame({ seed: 1, difficulty: 'normal', meta: waiveMeta });
   assert.equal(wg.state.boonWaiveMax, Engine.BOON_WAIVE_BASE + 2);
   wg.state.totalInfectedEver = 1000;
-  infectUpTo(wg.state, 1); wg.tick();
+  infectUpTo(wg.state, 1); readyBoon(wg.state); wg.tick();
   assert.equal(wg.waiveBoon().ok, true);
-  infectUpTo(wg.state, 5); wg.tick();
+  infectUpTo(wg.state, 5); readyBoon(wg.state); wg.tick();
   assert.equal(wg.waiveBoon().ok, true);
-  infectUpTo(wg.state, 10); wg.tick();
+  infectUpTo(wg.state, 10); readyBoon(wg.state); wg.tick();
   assert.equal(wg.waiveBoon().ok, true);
   assert.equal(wg.state.boonWaiveUsed, 3);
-  infectUpTo(wg.state, 15); wg.tick();
+  infectUpTo(wg.state, 15); readyBoon(wg.state); wg.tick();
   assert.equal(wg.waiveBoon().ok, true);
   assert.equal(wg.state.boonWaiveUsed, 4);
-  infectUpTo(wg.state, 20); wg.tick();
+  infectUpTo(wg.state, 20); readyBoon(wg.state); wg.tick();
   assert.equal(wg.waiveBoon().ok, false);
 });
 
@@ -2129,6 +2155,7 @@ test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机
   assert.equal(game.stashBoon().ok, true);
   const caps = [5, 10, 15, 20];
   for (let i = 0; i < caps.length; i++) {
+    readyBoon(s);
     infectUpTo(s, caps[i]);
     game.tick();
     assert.ok(s.boonOffer, '里程碑 ' + caps[i] + ' 应触发机缘');
@@ -2136,6 +2163,7 @@ test('§5.8A2 商品扩展：12 件货品、新 effect.type、开局快照、机
     assert.equal(st.ok, true);
     assert.equal(st.count, i + 2);
   }
+  readyBoon(s);
   infectUpTo(s, 25);
   game.tick();
   assert.ok(s.boonOffer);
@@ -2976,4 +3004,275 @@ test('§5.8B：两界终局灵气结算——通关终局且最终灵气整体 �
   assert.equal(mpRes.breakdown.realmMult, 1);
   assert.equal(mpRes.breakdown.realmDouble, false);
   assert.equal(mpRes.qi, 188, '人界胜利按原公式结算');
+});
+
+
+test('P0-1：全境历染但累计感染/病亡未达阈值时不进三界抉择，达标后进入', () => {
+  const game = Engine.createGame({ seed: 4242, difficulty: 'normal' });
+  game.start('qinglan');
+  const state = game.state;
+  let worldPop = 0;
+  for (const r of state.regions) {
+    worldPop += r.pop;
+    r.infectedEver = true;
+    r.S = r.pop; r.I = 0; r.R = 0; r.D = 0;
+  }
+  state.totalInfectedEver = 37 * 100;
+  state.awareness = 0;
+  state.cureProgress = 0;
+  state.cureStarted = false;
+  state.cureStartDay = null;
+  game.tick();
+  assert.equal(state.status, 'playing');
+  assert.equal(state.phase, 'mortal', '未达复合门槛不应直接进入三界抉择');
+  assert.equal(state.ending, null);
+  assert.ok(state.news.some(n => n.text.includes('尚需继续经营')), '应播报未达门槛提示');
+  const loaded = Engine.loadGame(JSON.stringify(game.exportSave()));
+  assert.equal(loaded.state.phase, 'mortal', '未达门槛的历染状态可存档往返');
+
+  // 累计感染率达到门槛后进入三界抉择
+  loaded.state.totalInfectedEver = Math.ceil(worldPop * Engine.constants.CHOICE_CUM_RATIO);
+  loaded.state.awareness = 0;
+  loaded.state.cureProgress = 0;
+  loaded.state.cureStarted = false;
+  loaded.state.cureStarted = false;
+  loaded.tick();
+  assert.equal(loaded.state.phase, 'choice');
+  assert.ok(loaded.state.news.some(n => n.text.includes('可攻天庭，或入地府')));
+  assert.equal(loaded.chooseRealm('mortal_end'), true);
+  assert.equal(loaded.state.status, 'won');
+  assert.equal(loaded.state.ending, 'mortal_end');
+
+  // 病亡率达到门槛也可进入
+  const death = Engine.createGame({ seed: 4243, difficulty: 'normal' });
+  death.start('qinglan');
+  const ds = death.state;
+  let pop2 = 0;
+  for (const r of ds.regions) {
+    pop2 += r.pop;
+    r.infectedEver = true;
+    r.D = r.pop * 0.26; r.S = r.pop - r.D - 1; r.I = 1; r.R = 0;
+  }
+  ds.totalInfectedEver = 37 * 100;
+  ds.awareness = 0;
+  ds.cureProgress = 0;
+  ds.cureStarted = false;
+  ds.cureStartDay = null;
+  death.tick();
+  assert.equal(ds.phase, 'choice', '病亡率 ≥ 25% 应进入三界抉择');
+});
+
+test('P0-2：DNA 收入——未开局不产、前期保底滴流每日可见、后期边际递减有上限', () => {
+  const idle = Engine.createGame({ seed: 5, difficulty: 'normal' });
+  for (let i = 0; i < 20; i++) idle.tick();
+  assert.equal(idle.state.dna, Engine.DIFFICULTIES.normal.startDna, '未开局不产生 DNA');
+  assert.equal(idle.state.dnaLastGain, 0);
+
+  const game = Engine.createGame({ seed: 5, difficulty: 'normal' });
+  game.start('qinglan');
+  const startDna = game.state.dna;
+  const base = Engine.constants.DNA_TRICKLE_BASE * Engine.DIFFICULTIES.normal.dnaGain;
+  let totalGain = 0;
+  for (let i = 0; i < 30; i++) {
+    const before = game.state.dna;
+    game.tick();
+    const gain = game.state.dna - before;
+    assert.ok(gain >= base - 1e-9, '每日至少应有保底滴流');
+    assert.ok(Math.abs(game.state.dnaLastGain - gain) < 1e-9, 'dnaLastGain 应与当日实际收入一致');
+    if (i === 0) assert.ok(gain > 0, '开局第一天就应有可见 DNA 收入');
+    totalGain += gain;
+  }
+  assert.ok(totalGain >= 30 * base, '前期 30 天 DNA 应持续增长而非长期卡死');
+  assert.ok(game.state.dna >= startDna + 30 * base - 1e-9);
+
+  // 后期大量新增病例时日收入仍受上限约束（半饱和边际递减）
+  const cap = (Engine.constants.DNA_TRICKLE_CAP + Engine.constants.DNA_CASE_MAX) * Engine.DIFFICULTIES.normal.dnaGain;
+  const late = Engine.createGame({ seed: 6, difficulty: 'normal' });
+  late.start('qinglan');
+  for (const r of late.state.regions) {
+    r.S = r.pop * 0.5; r.I = r.pop * 0.5; r.R = 0; r.D = 0; r.infectedEver = true;
+  }
+  late.state.totalInfectedEver = 1000;
+  late.tick();
+  assert.ok(late.state.dnaLastGain <= cap + 1e-6, '日收入不得超过上限 ' + cap);
+  assert.ok(late.state.dnaLastGain > Engine.constants.DNA_CASE_MAX, '大量新增病例应接近病例收入上限而非线性暴涨');
+});
+
+test('P0-3：解药可由警觉/现存感染率/病亡率任一唤醒，警觉回落也会播报原因', () => {
+  function fresh(seed) {
+    const g = Engine.createGame({ seed, difficulty: 'normal' });
+    g.start('qinglan');
+    g.state.awareness = 0;
+    g.state.cureStarted = false;
+    g.state.cureStartDay = null;
+    g.state.cureProgress = 0;
+    return g;
+  }
+  // 警觉达标
+  const a = fresh(11);
+  a.state.awareness = Engine.constants.CURE_START_AWARENESS + 5;
+  a.tick();
+  assert.equal(a.state.cureStarted, true);
+  assert.ok(a.state.news.some(n => n.text.includes('联合丹阁正式启动解药研究') && n.text.includes('警觉')));
+  assert.ok(a.state.cureDaily > 0);
+  const p1 = a.state.cureProgress;
+  a.state.awareness = Engine.constants.CURE_START_AWARENESS + 5;
+  a.tick();
+  assert.ok(a.state.cureProgress > p1, '启动后每日按 cureDaily 推进');
+  assert.ok(Math.abs((a.state.cureProgress - p1) - a.state.cureDaily) < 1e-9);
+
+  // 现存感染率难遮掩（警觉很低也能唤醒）
+  const b = Engine.createGame({ seed: 12, difficulty: 'normal' });
+  b.start('qinglan');
+  b.state.awareness = 0;
+  b.state.cureStarted = false;
+  b.state.cureStartDay = null;
+  b.state.cureProgress = 0;
+  const pop = b.state.regions.reduce((x, r) => x + r.pop, 0);
+  const big = b.state.regions.slice().sort((x, y) => y.pop - x.pop)[0];
+  const addI = Math.ceil(pop * Engine.constants.CURE_WAKE_I_RATIO * 1.1);
+  big.S -= addI; big.I += addI; big.infectedEver = true;
+  b.tick();
+  assert.equal(b.state.cureStarted, true);
+  assert.ok(b.state.news.some(n => n.text.includes('解药研究') && n.text.includes('现存感染率')), '应说明因现存感染率唤醒');
+
+  // 病亡率惊动天下
+  const c = Engine.createGame({ seed: 13, difficulty: 'normal' });
+  c.start('qinglan');
+  c.state.awareness = 0;
+  c.state.cureStarted = false;
+  c.state.cureStartDay = null;
+  c.state.cureProgress = 0;
+  const pop3 = c.state.regions.reduce((x, r) => x + r.pop, 0);
+  const big3 = c.state.regions.slice().sort((x, y) => y.pop - x.pop)[0];
+  const addD = Math.ceil(pop3 * Engine.constants.CURE_WAKE_D_RATIO * 1.1);
+  big3.S -= addD; big3.D += addD; big3.infectedEver = true;
+  c.tick();
+  assert.equal(c.state.cureStarted, true);
+  assert.ok(c.state.news.some(n => n.text.includes('解药研究') && n.text.includes('病亡率')), '应说明因病亡率唤醒');
+
+  // 警觉回落有原因播报
+  const d = Engine.createGame({ seed: 14, difficulty: 'normal' });
+  d.start('qinglan');
+  d.state.awareness = 20;
+  d.state.cureStarted = false;
+  d.state.cureStartDay = null;
+  d.state.cureProgress = 0;
+  d.tick();
+  assert.ok(d.state.news.some(n => n.kind === 'milestone' && n.text.includes('警觉回落至') && n.text.includes('现存疫者减少')), '警觉回落应给出原因');
+});
+
+test('P1-4：机缘冷却 15 日、冷却内多里程碑合并为一次、未决不叠加', () => {
+  const game = Engine.createGame({ seed: 21, difficulty: 'normal' });
+  const s = game.state;
+  s.totalInfectedEver = 1000;
+  infectUpTo(s, 1);
+  game.tick();
+  assert.ok(s.boonOffer);
+  assert.equal(s.boonOffer.milestone, 1);
+  assert.equal(s.boonNextDay, s.day + Engine.constants.BOON_COOLDOWN_DAYS);
+  assert.equal(game.chooseBoon(0).ok, true);
+  const cooldownUntil = s.boonNextDay;
+
+  // 冷却期间连续跨过 5/10 两个里程碑：不立即触发、也不丢失
+  infectUpTo(s, 5);
+  game.tick();
+  assert.equal(s.boonOffer, null, '冷却期间不应触发机缘');
+  infectUpTo(s, 10);
+  while (s.day < cooldownUntil - 1) {
+    game.tick();
+    assert.equal(s.boonOffer, null, '冷却未满不应触发机缘');
+  }
+  game.tick();
+  assert.equal(s.day, cooldownUntil, '冷却 15 日整后触发');
+  assert.ok(s.boonOffer, '冷却结束后应触发合并机缘');
+  assert.equal(s.boonOffer.milestone, 10, '合并队列以最新里程碑为准');
+  assert.ok(s.news.some(n => n.kind === 'boon' && n.text.includes('5/10') && n.text.includes('并作一缘')), '应播报合并原因');
+  assert.deepEqual(s.boonMilestones, [1, 5, 10]);
+
+  // 未决时继续 tick 不叠加新机缘
+  const offer = s.boonOffer;
+  game.tick();
+  assert.equal(s.boonOffer, offer);
+
+  // 处理完后重新进入冷却，无新里程碑不再触发
+  assert.equal(game.chooseBoon(0).ok, true);
+  for (let i = 0; i < Engine.constants.BOON_COOLDOWN_DAYS + 2; i++) game.tick();
+  assert.equal(s.boonOffer, null);
+});
+
+test('存档兼容：v7 旧档缺新可选字段可载入并按缺省补齐；非法新字段被拒绝', () => {
+  const game = Engine.createGame({ seed: 31, difficulty: 'normal' });
+  for (let i = 0; i < 5; i++) game.tick();
+  const raw = JSON.parse(JSON.stringify(game.exportSave()));
+  const legacy = JSON.parse(JSON.stringify(raw));
+  delete legacy.state.dnaLastGain;
+  delete legacy.state.awarenessDelta;
+  delete legacy.state.awarenessNewsDay;
+  delete legacy.state.boonNextDay;
+  const loaded = Engine.loadGame(legacy);
+  assert.equal(loaded.state.dnaLastGain, 0);
+  assert.equal(loaded.state.awarenessDelta, 0);
+  assert.equal(loaded.state.awarenessNewsDay, -999);
+  assert.equal(loaded.state.boonNextDay, -999);
+  assert.equal(loaded.toJSON(), game.toJSON());
+  assert.equal(loaded.exportSave().v, Engine.SAVE_VERSION);
+  loaded.tick();
+  assert.equal(loaded.state.day, 6);
+
+  const target = Engine.createGame({ seed: 32 });
+  target.start('liuli');
+  const before = target.toJSON();
+  for (const [key, val] of [['dnaLastGain', -1], ['awarenessDelta', 200], ['awarenessNewsDay', -1000], ['boonNextDay', -1000]]) {
+    const bad = JSON.parse(JSON.stringify(raw));
+    bad.state[key] = val;
+    assert.throws(() => target.loadState(bad), /存档/, '应拒绝：' + key);
+    assert.equal(target.toJSON(), before, '拒绝后不应改变当前对局：' + key);
+  }
+});
+
+test('口径：mortalEverTotal 旧档回填、非法值拒绝、进入两界后冻结', () => {
+  const game = Engine.createGame({ seed: 5150, difficulty: 'normal' });
+  game.start('qinglan');
+  for (let i = 0; i < 12; i++) game.tick();
+  const raw = JSON.parse(JSON.stringify(game.exportSave()));
+  assert.equal(raw.state.mortalEverTotal, raw.state.totalInfectedEver, '人界阶段应与累计感染同步');
+
+  // 旧档（缺 mortalEverTotal）载入时按当前累计回填，且再次导出保留同值
+  const legacy = JSON.parse(JSON.stringify(raw));
+  delete legacy.state.mortalEverTotal;
+  const loaded = Engine.loadGame(legacy);
+  assert.equal(loaded.state.mortalEverTotal, raw.state.totalInfectedEver);
+  assert.equal(loaded.exportSave().state.mortalEverTotal, raw.state.totalInfectedEver);
+  assert.equal(loaded.state.day, raw.state.day);
+
+  // 非法值拒绝且不破坏当前对局
+  const target = Engine.createGame({ seed: 5151 });
+  target.start('liuli');
+  const before = target.toJSON();
+  for (const badVal of [-1, 'abc', null, NaN]) {
+    const bad = JSON.parse(JSON.stringify(raw));
+    bad.state.mortalEverTotal = badVal;
+    if (badVal === null) delete bad.state.mortalEverTotal; // null 视为缺省，走回填
+    if (badVal === null) {
+      assert.doesNotThrow(() => Engine.loadGame(bad), '缺省/null 应按旧档回填');
+      continue;
+    }
+    assert.throws(() => target.loadState(bad), /人界累计感染数无效|存档/, '应拒绝：' + String(badVal));
+    assert.equal(target.toJSON(), before, '拒绝后不改变当前对局：' + String(badVal));
+  }
+
+  // 进入两界后 mortalEverTotal 冻结，totalInfectedEver 仍累计
+  const heaven = realmGame('heaven', { seed: 5152 });
+  heaven.state.mortalEverTotal = heaven.state.totalInfectedEver;
+  const frozenMortal = heaven.state.mortalEverTotal;
+  const frozenTotal = heaven.state.totalInfectedEver;
+  for (let i = 0; i < 30; i++) {
+    heaven.tick();
+    if (heaven.state.status !== 'playing') break;
+  }
+  assert.equal(heaven.state.mortalEverTotal, frozenMortal, '两界期间人界累计感染应冻结');
+  assert.ok(heaven.state.totalInfectedEver >= frozenTotal, '两界累计感染只增不减');
+  const rt = Engine.loadGame(heaven.exportSave());
+  assert.equal(rt.state.mortalEverTotal, frozenMortal, '往返存档保留冻结的人界累计值');
 });

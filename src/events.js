@@ -52,7 +52,7 @@
     {
       id: 'wuyi', name: '巫医觐见', tone: 'boon', weight: 5, minDay: 20,
       instant: { dna: 25 },
-      desc: '巫医献上秘法，立即获得 25 点 DNA。',
+      desc: '巫医献上秘法，立即获得 25 点进化点。',
       news: '云游巫医觐见献上秘传疫法，为疫种增添资粮。'
     },
     {
@@ -90,7 +90,7 @@
       news: '疫区人心惶惶，各地官府加紧戒备。'
     },
     {
-      id: 'yimiao', name: '疫苗曙光', tone: 'bane', weight: 4, minDay: 45,
+      id: 'yimiao', name: '解药曙光', tone: 'bane', weight: 4, minDay: 45,
       requires: function (s, info) { return info.cureStarted && info.cureProgress < 95; },
       instant: { cureProgress: 6 },
       desc: '研究取得突破，解药进度立即推进 6%。',

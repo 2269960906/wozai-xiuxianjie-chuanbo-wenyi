@@ -21,7 +21,8 @@
         <div class="top-actions">
           <button type="button" class="top-btn" id="openCultivators" title="修士境界（C）">修士</button>
           <button type="button" class="top-btn" id="openBoons" title="机缘（B）">机缘<i class="top-badge" id="boonBadge" hidden>0</i></button>
-          <button type="button" class="top-btn" id="audioToggle" title="音乐与音效开关（M）">音</button>
+          <button type="button" class="top-btn" id="openIntel" title="战况：趋势图与地区排行（T）">战况</button>
+          <button type="button" class="top-btn" id="audioToggle" title="音乐与音效开关（M）">音效</button>
           <button type="button" class="top-btn" id="openHelp" title="玩法指引（H）">帮助</button>
           <button type="button" class="top-btn" id="openSave" title="存档与疫种名（S）">存档</button>
         </div>
@@ -39,20 +40,22 @@
 
     <div class="hud">
       <section class="statsbar" aria-label="全局数据">
-        <div class="stat dna"><span class="k">DNA</span><span class="v" id="statDna">0</span></div>
+        <div class="stat dna"><span class="k">进化点</span><span class="v" id="statDna">0</span><span class="sub" id="statDnaSub"></span></div>
         <div class="stat inf"><span class="k" id="lblInf">感染</span><span class="v" id="statInfected">0</span></div>
         <div class="stat dead"><span class="k" id="lblDead">死亡</span><span class="v" id="statDead">0</span></div>
-        <div class="stat cure"><span class="k" id="lblCure">解药</span><span class="v" id="statCure">0%</span></div>
+        <div class="stat cure" hidden><span class="k" id="lblCure">解药</span><span class="v" id="statCure">0%</span></div>
       </section>
 
       <section class="tracker" aria-label="全球态势">
-        <div class="track">
+        <div class="track" id="alertTrack">
           <div class="track-head"><span id="lblAlert">全球警觉</span><b id="alertVal">0</b></div>
           <div class="bar"><div class="bar-fill alert-fill" id="alertBar"></div><i class="bar-mark" id="alertMark" title="解药研究启动门槛"></i></div>
+          <span class="track-sub" id="alertSub"></span>
         </div>
-        <div class="track">
+        <div class="track" id="cureTrack">
           <div class="track-head"><span id="lblCureTrack">联合解药</span><b id="cureVal">未启动</b></div>
           <div class="bar"><div class="bar-fill cure-fill" id="cureBar"></div></div>
+          <span class="track-sub" id="cureSub"></span>
         </div>
       </section>
     </div>
@@ -71,6 +74,7 @@
       <div class="legend" id="legend"></div>
       <div class="hint" id="mapHint">点击地区选为零号疫区 · 空格暂停 · 1/2/3 调速</div>
       <div class="event-toast" id="eventToast" hidden>
+        <button type="button" class="et-close" id="eventToastClose" aria-label="关闭事件" title="关闭">×</button>
         <div class="et-top">
           <span class="et-tag" id="eventToastTag">突发事件</span>
           <span class="et-day" id="eventToastDay"></span>
@@ -78,6 +82,11 @@
         <div class="et-title" id="eventToastTitle"></div>
         <div class="et-desc" id="eventToastText"></div>
       </div>
+      <button type="button" class="boon-toast" id="boonToast" hidden>
+        <i class="bt-dot" aria-hidden="true"></i>
+        <span class="bt-text" id="boonToastText">机缘临身</span>
+        <em class="bt-act">择一</em>
+      </button>
       <button type="button" class="evolve-fab" id="openEvolve">
         <span class="fab-title">三系进化</span>
         <span class="fab-badge" id="evolveBadge" hidden>0</span>
@@ -85,7 +94,7 @@
     </main>
 
     <footer class="info" id="infoPanel">
-      <div class="empty">点击地图上的地区查看信息，选一个地方作为零号疫区。</div>
+      <div class="empty">选一处地区作为零号疫区，或点击地图上的地区查看信息。</div>
     </footer>
   </div>
 
@@ -104,7 +113,7 @@
       <img class="menu-emblem" src="assets/pathogen-emblem.jpg" alt="" aria-hidden="true">
       <p class="menu-kicker">人界未宁，疫待其劫</p>
       <h2 class="menu-logo">我在修仙界<br>传播瘟疫</h2>
-      <p class="menu-qi" id="menuQi">灵气 0</p>
+      <p class="menu-qi" id="menuQi">局外灵气 0</p>
       <div class="menu-actions">
         <button type="button" class="menu-btn primary" id="menuStartBtn">开始游戏</button>
         <button type="button" class="menu-btn" id="menuSaveBtn">存档</button>
@@ -429,7 +438,7 @@
     </div>
     <div class="omen-content">
       <p class="omen-kicker">天象异动</p>
-      <h2 class="omen-title" id="omenTitle">有修士突破金丹，晋入元婴！</h2>
+      <h2 class="omen-title" id="omenTitle"><span class="omen-clause">有修士突破金丹，</span><span class="omen-clause">晋入元婴！</span></h2>
       <p class="omen-region" id="omenRegion"></p>
       <p class="omen-sub">灵潮倒涌 · 此界灵气为之一变 · 疫势暂歇</p>
       <button type="button" class="omen-skip" id="omenSkip">点击任意处跳过</button>
@@ -451,6 +460,7 @@
         </div>
         <div class="boon-foot-actions">
           <button type="button" class="btn-line" id="boonBackBtn" hidden>返回</button>
+          <button type="button" class="btn-line" id="boonLaterBtn">稍后处理</button>
           <button type="button" class="btn-line" id="boonStashBtn">暂存此机缘</button>
           <button type="button" class="btn-line danger" id="boonWaiveBtn">放弃</button>
         </div>
@@ -464,11 +474,12 @@
       <header class="modal-head evolve-head">
         <div class="modal-title-wrap">
           <h2 id="evolveTitle">三系进化</h2>
-          <div class="modal-dna"><span>DNA</span><strong id="modalDna">0</strong></div>
+          <div class="modal-dna"><span>进化点</span><strong id="modalDna">0</strong></div>
         </div>
         <div class="tree-tools">
           <button type="button" class="tree-tool" id="evolveZoomOut" aria-label="缩小技能树" title="缩小">−</button>
           <button type="button" class="tree-tool tree-tool-wide" id="evolveZoomReset" title="适配全图 / 复位视图">居中</button>
+          <button type="button" class="tree-tool tree-tool-wide" id="evolveZoomRoot" title="回到当前分支的根基节点">回根</button>
           <button type="button" class="tree-tool" id="evolveZoomIn" aria-label="放大技能树" title="放大">＋</button>
           <button type="button" class="modal-close" id="closeEvolve" aria-label="关闭">×</button>
         </div>
@@ -490,7 +501,7 @@
       </div>
       <div class="tree-viewport" id="upgradeTree" tabindex="0" aria-label="三系技能树，可拖拽平移与缩放">
         <div class="tree-world" id="upgradeWorld">
-          <svg class="tree-edges" id="upgradeEdges" viewBox="0 0 1240 600" width="1240" height="600" aria-hidden="true"></svg>
+          <svg class="tree-edges" id="upgradeEdges" viewBox="0 0 1346 620" width="1346" height="620" aria-hidden="true"></svg>
           <div class="tree-nodes" id="upgradeNodes"></div>
         </div>
       </div>
@@ -505,6 +516,7 @@
       <h2 id="endingTitle"></h2>
       <p class="ending-text" id="endingText"></p>
       <div class="ending-stats" id="endingStats"></div>
+      <p class="ending-note" id="endingNote"></p>
       <div class="ending-qi" id="endingQi" hidden></div>
       <button type="button" class="btn-primary" id="restartBtn">重开一局</button>
       <button type="button" class="menu-return" id="menuFromEndingBtn">返回山门</button>
@@ -558,55 +570,71 @@
         <button type="button" class="modal-close" id="closeHelp" aria-label="关闭">×</button>
       </header>
       <div class="help-body">
-        <section>
-          <h3>终局</h3>
-          <p>让疫病传遍人界（37 地区全部染疫）后，人界即归疫病统治，进入「三界抉择」：可攻打天庭、侵入地府，或留驻人界就此收场（「人界独尊」）。若联合解药推进到 100%、有修士合道镇疫、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。攻打天庭或侵入地府通关时，本局直接以两界终局结算，灵气奖励整体翻倍。</p>
-        </section>
-        <section>
-          <h3>开局</h3>
-          <p>过标题页入山门，在「开始游戏」里选难度、可给疫种起名并设纪元种子，确认出征后点地图上任意地区，按「设为起点」放出零号疫区（未设起点前也可在底部信息栏改难度，开局后不可更改）。气候、经济、医疗与航线都会影响传播；点击任意地区可查看详情。</p>
-        </section>
-        <section>
-          <h3>三系进化</h3>
-          <p>每日新增感染会带来 DNA。点左下「三系进化」或按 <kbd>E</kbd>，在网状技能树中参悟传播、症状、能力三系：每系各有根基节点，根基升至指定等级后才会向支脉解锁后继；节点有前置等级与互斥取舍，多数可多次升级。可拖拽平移、滚轮或双指缩放，点击节点在下方查看详情并解锁。</p>
-        </section>
-        <section>
-          <h3>三属性</h3>
-          <p><b>传染性</b>决定传播快慢；<b>严重性</b>让病情更重，但也会更快引起警觉、催动解药；<b>致死性</b>提高病死率，是肃清天下的关键。前期低调传播、后期再提致死，是常见思路。</p>
-        </section>
-        <section>
-          <h3>防疫与解药</h3>
-          <p>警觉累积会推动各地提升防疫等级（1–3 级，依次关闭空运、海运、陆路），警觉越过门槛后联合解药启动。能力系可延缓解药、令康复者重新易感；传播系可突破封锁。解药进度到 100% 即告败。</p>
-        </section>
-        <section>
-          <h3>天庭 · 九重天</h3>
-          <p>踏入天庭后不再跑人界解药，改由「周天净世」计时：净世一旦推进便不可逆，满 100% 即败「周天荡疫」。疫气自九重天接引云台而起；某重天当前染疫达一成，通往上一重天的天门开启，回落至不足 3% 即重封。金色阵眼宫（兜率宫、丹房、斗部星宫、紫微垣）染疫达两成，会拖慢净世速度。每 45 日香火断绝一次：香火越薄，仙神越易染疫、净世越慢；雷部与雷池皆曾染疫，天雷间隔加倍。二至九重共十五宫全部曾染疫、且全庭目前染疫达四成时「大道动摇」，一重天云桥开启，唯一位格大罗（昊天）方可染疫——昊天染疫即胜「大罗染劫」。顶栏「仙谱」可查看真仙、金仙、大罗三层位格的染疫明细。</p>
-        </section>
-        <section>
-          <h3>地府 · 十殿幽冥</h3>
-          <p>地府以「莲花池」为计时：池中金莲每进一分，地藏王苏醒愈近，满 100% 即败「地藏苏醒」。疫气自鬼门关沿黄泉路扩散；十殿成链，前殿当前染疫达一成开启后一殿门，不足 3% 重封；九殿曾染疫则后门直通轮回台。阴差缉疫会定期锁定染疫最重的节点压制疫气，一殿与十殿阎王皆曾染疫时其间隔加倍。十殿中同时有三殿以上染疫达两成即「度化受阻」，莲花池变慢；轮回台染疫达两成触发「轮回失序」，已愈的判官、阴差与鬼卒每日有 0.5% 返归易感。未染疫的阎王各以「十殿镇魂」压制全府感染力、却也加速莲花池；十殿阎王全部曾染疫即胜「十殿蒙疫」。顶栏「鬼簿」可查看阎王、判官、阴差、鬼卒与地藏王。</p>
-        </section>
-        <section>
-          <h3>修士修行</h3>
+        <nav class="help-toc" aria-label="帮助目录">
+          <a href="#help-ending" data-help-target="help-ending">终局</a>
+          <a href="#help-start" data-help-target="help-start">开局</a>
+          <a href="#help-tree" data-help-target="help-tree">三系进化</a>
+          <a href="#help-attrs" data-help-target="help-attrs">三属性</a>
+          <a href="#help-cure" data-help-target="help-cure">防疫与解药</a>
+          <a href="#help-heaven" data-help-target="help-heaven">天庭</a>
+          <a href="#help-underworld" data-help-target="help-underworld">地府</a>
+          <a href="#help-cultivators" data-help-target="help-cultivators">修士修行</a>
+          <a href="#help-events" data-help-target="help-events">突发事件</a>
+          <a href="#help-boons" data-help-target="help-boons">机缘与灵气</a>
+          <a href="#help-keys" data-help-target="help-keys">操作</a>
+          <a href="#help-save" data-help-target="help-save">存档</a>
+        </nav>
+        <details class="help-sec" id="help-ending" open>
+          <summary>终局</summary>
+          <div class="help-sec-body"><p>让疫病传遍人界（37 地区全部曾染疫）后，还需累计感染率达到总人口 50%，或病亡率达到总人口 25%，人界才算真正归疫病统治，此时进入「三界抉择」：可攻打天庭、侵入地府，或留驻人界就此收场（「人界独尊」，按人界数据结算）。全境曾染但两项未达时不会结束，快报会提示尚需继续经营。若联合解药推进到 100%、有修士合道镇疫、疫病彻底断绝（已无现存感染），或迁延至第 1000 天仍未分胜负，则判失败。攻打天庭或侵入地府通关时，本局直接以两界终局结算，灵气奖励整体翻倍。结算页会列出累计感染率、当前感染率、死亡率与治愈率（分母均为 37 地区总人口）。</p></div>
+        </details>
+        <details class="help-sec" id="help-start">
+          <summary>开局</summary>
+          <div class="help-sec-body"><p>过标题页入山门，在「开始游戏」里选难度、可给疫种起名并设纪元种子，确认出征后点地图上任意地区，按「设为起点」放出零号疫区（难度只在开始游戏处选择，底部信息栏仅作只读显示；开局后不可更改）。气候、经济、医疗与航线都会影响传播；点击任意地区可查看详情。底部数据栏会同时显示当前感染、累计感染、治愈与病亡，口径见其提示。</p></div>
+        </details>
+        <details class="help-sec" id="help-tree">
+          <summary>三系进化</summary>
+          <div class="help-sec-body"><p>进化点（DNA）每日收入 = 保底滴流 min(1.2, 0.15 + 0.005 × 天数) + 病例收入 4.5 × 当日新增感染 ÷ (当日新增感染 + 350000)，两项相加后再 × (1 + 机缘/商品加成) × 难度倍率；未设起点前不产出，进入天庭或地府后仍会发放。前期靠保底滴流每隔数日即可积攒一点，后期增量逐渐饱和（不叠加时机缘的日收入上限约 5.7）。HUD 的进化点下方会显示当前日收入，悬停可看公式与距下一点差额。点左下「三系进化」或按 <kbd>E</kbd>，在网状技能树中参悟传播、症状、能力三系：每系各有根基节点，根基升至指定等级后才会向支脉解锁后继；节点有前置等级与互斥取舍，多数可多次升级。可拖拽平移（有边界钳制，不会拖出画布）、滚轮或双指缩放，「居中」适配全图、「回根」回到当前分支根基，点击节点在下方查看详情并解锁。</p></div>
+        </details>
+        <details class="help-sec" id="help-attrs">
+          <summary>三属性</summary>
+          <div class="help-sec-body"><p><b>传染性</b>决定传播快慢；<b>严重性</b>让病情更重，但也会更快引起警觉、催动解药；<b>致死性</b>提高病死率，是肃清天下的关键。前期低调传播、后期再提致死，是常见思路。</p></div>
+        </details>
+        <details class="help-sec" id="help-cure">
+          <summary>防疫与解药</summary>
+          <div class="help-sec-body"><p>警觉累积会推动各地提升防疫等级（1–3 级，依次关闭空运、海运、陆路），并每日向目标值平滑靠拢（每日逼近约 3.5% 的差额）；上升或回落时，天下快报都会说明原因（如严重性、染疫地区数、新增病例、现存减少或疫情受控）。联合解药满足任一条件即启动：全球警觉 ≥ 20，或现存感染率达到总人口 0.3%，或病亡率达到总人口 0.1%。解药启动后每日增速 = 基础 2.0 × 严重性系数 × 染疫地区系数 × 警觉系数 × 减速系数 × 难度系数，HUD 会显示当前日进与预计圆满天数。能力系可延缓解药、令康复者重新易感；传播系可突破封锁。解药进度到 100% 即告败。</p></div>
+        </details>
+        <details class="help-sec" id="help-heaven">
+          <summary>天庭 · 九重天</summary>
+          <div class="help-sec-body"><p>踏入天庭后不再跑人界解药，改由「周天净世」计时：净世一旦推进便不可逆，满 100% 即败「周天荡疫」。疫气自九重天接引云台而起；某重天当前染疫达一成，通往上一重天的天门开启，回落至不足 3% 即重封。金色阵眼宫（兜率宫、丹房、斗部星宫、紫微垣）染疫达两成，会拖慢净世速度。每 45 日香火断绝一次：香火越薄，仙神越易染疫、净世越慢；雷部与雷池皆曾染疫，天雷间隔加倍。二至九重共十五宫全部曾染疫、且全庭目前染疫达四成时「大道动摇」，一重天云桥开启，唯一位格大罗（昊天）方可染疫——昊天染疫即胜「大罗染劫」。顶栏「仙谱」可查看真仙、金仙、大罗三层位格的染疫明细。</p></div>
+        </details>
+        <details class="help-sec" id="help-underworld">
+          <summary>地府 · 十殿幽冥</summary>
+          <div class="help-sec-body"><p>地府以「莲花池」为计时：池中金莲每进一分，地藏王苏醒愈近，满 100% 即败「地藏苏醒」。疫气自鬼门关沿黄泉路扩散；十殿成链，前殿当前染疫达一成开启后一殿门，不足 3% 重封；九殿曾染疫则后门直通轮回台。阴差缉疫会定期锁定染疫最重的节点压制疫气，一殿与十殿阎王皆曾染疫时其间隔加倍。十殿中同时有三殿以上染疫达两成即「度化受阻」，莲花池变慢；轮回台染疫达两成触发「轮回失序」，已愈的判官、阴差与鬼卒每日有 0.5% 返归易感。未染疫的阎王各以「十殿镇魂」压制全府感染力、却也加速莲花池；十殿阎王全部曾染疫即胜「十殿蒙疫」。顶栏「鬼簿」可查看阎王、判官、阴差、鬼卒与地藏王。</p></div>
+        </details>
+        <details class="help-sec" id="help-cultivators">
+          <summary>修士修行</summary>
+          <div class="help-sec-body">
           <p>人界有修士隐于诸域，自练气、筑基、金丹、元婴一路苦修，境界越高越不易染疫，也越难因疫陨落。顶栏「修士」可查看各境界人数与当今最高境界。每当有修士首次晋入<b>元婴、化神、炼虚、合体、大乘、渡劫</b>各境界，都会天象异动、灵潮倒涌（约 3 秒余，可点击跳过）；若有修士臻至<b>合道</b>，先现合道异象，旋即出手镇疫，本局立即告败。瘟疫愈盛，修士修行愈受压制。</p>
           <p><a href="preview-omens.html" target="_blank" rel="noopener" style="color:#8E241A;text-decoration:underline;text-underline-offset:3px;">天象异象演示</a>：不想等到自然突破，可直接打开预览页逐个查看元婴至合道的效果（不影响存档）。</p>
-        </section>
-        <section>
-          <h3>突发事件与快报</h3>
-          <p>第 8 天起，天时（助疫）与人世（反制）事件会随机发生，浮条可点击关闭；顶部「天下快报」记录里程碑、事件与终局。</p>
-        </section>
-        <section>
-          <h3>机缘与灵气</h3>
-          <p>曾染疫地区数首次达到 1、5、10、15、20、25、30、35 时会触发「机缘」三选一：三张卡牌各可单独刷新一次（不消耗放弃机会），可择一入体，也可暂存待之后再择，或直接放弃（每局默认 2 次，可在山门商店以灵气提升上限）。机缘效果会随三界抉择带入天庭或地府，但按位面折减并在卡面标注。终局后按胜负、疫区覆盖、天数、难度与首通成就结算「灵气」；攻打天庭或侵入地府通关时灵气整体翻倍。灵气在「山门 → 商店」兑换商品，已购商品自动收入「仓库」、可装备或卸下，开局时生效。</p>
-        </section>
-        <section>
-          <h3>操作</h3>
-          <p>点地图选地区 · 技能树内可拖拽平移、滚轮/双指缩放 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>B</kbd> 机缘 · <kbd>C</kbd> 修士 / 仙谱 / 鬼簿 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>M</kbd> 音乐开关 · <kbd>Esc</kbd> 关闭弹层。</p>
-        </section>
-        <section>
-          <h3>存档</h3>
-          <p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演（三界抉择与两界战局均可恢复）。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效、选择打开面板时是否暂停时间（默认暂停），或清除本机存档、设置与灵气。同一难度与种子下，同样的操作会得到同样的结果。</p>
-        </section>
+          </div>
+        </details>
+        <details class="help-sec" id="help-events">
+          <summary>突发事件与快报</summary>
+          <div class="help-sec-body"><p>第 8 天起，天时（助疫）与人世（反制）事件会随机发生，浮条可点击关闭；顶部「天下快报」记录里程碑、事件与终局。</p></div>
+        </details>
+        <details class="help-sec" id="help-boons">
+          <summary>机缘与灵气</summary>
+          <div class="help-sec-body"><p>曾染疫地区数首次达到 1、5、10、15、20、25、30、35 时会触发「机缘」三选一：两次触发至少间隔 15 日；冷却期内新达成的里程碑不会叠加弹出，而是合并为下一次机缘。机缘临身时不会暂停推演，地图上会出现「机缘临身」浮条，可随时点开（或按 <kbd>B</kbd>、点顶栏「机缘」）；三选一面板里可点「稍后处理」暂缓决定。三张卡牌各可单独刷新一次（不消耗放弃机会），可择一入体，也可暂存待之后再择，或直接放弃（每局默认 2 次，可在山门商店以灵气提升上限）。卡牌有纯加成，也有「代价 / 险招 / 潜行 / 风险」类带取舍的机缘，卡面会标出负面效果。机缘效果会随三界抉择带入天庭或地府，但按位面折减并在卡面标注。终局后按胜负、疫区覆盖、天数、难度与首通成就结算「灵气」；攻打天庭或侵入地府通关时灵气整体翻倍。灵气在「山门 → 商店」兑换商品，已购商品自动收入「仓库」、可装备或卸下，开局时生效。</p></div>
+        </details>
+        <details class="help-sec" id="help-keys">
+          <summary>操作</summary>
+          <div class="help-sec-body"><p>点地图选地区 · 技能树内可拖拽平移、滚轮/双指缩放 · <kbd>空格</kbd> 暂停/继续 · <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 调速 · <kbd>E</kbd> 三系进化 · <kbd>B</kbd> 机缘 · <kbd>T</kbd> 战况（趋势与地区排行） · <kbd>C</kbd> 修士 / 仙谱 / 鬼簿 · <kbd>S</kbd> 存档 · <kbd>H</kbd> 帮助 · <kbd>M</kbd> 音效开关 · <kbd>Esc</kbd> 关闭弹层。</p></div>
+        </details>
+        <details class="help-sec" id="help-save">
+          <summary>存档</summary>
+          <div class="help-sec-body"><p>每推进一日都会自动存于本机浏览器；刷新页面后，从主菜单「存档」选择「继续对局」即可继续推演（三界抉择与两界战局均可恢复）。局内顶栏「存档」可给疫种取名、立即保存、导出或导入存档文本与文件、新开一局（新开一局会清除自动存档）。主菜单「设置」可关闭动效、选择打开面板时是否暂停时间（默认暂停），或清除本机存档、设置与灵气。同一难度与种子下，同样的操作会得到同样的结果。</p></div>
+        </details>
       </div>
     </div>
   </div>
@@ -636,6 +664,51 @@
       <div class="help-body boons-body" id="boonsBody"></div>
     </div>
   </div>
+
+  <div class="modal-mask" id="intelModal" hidden>
+    <div class="modal help-modal intel-modal" role="dialog" aria-modal="true" aria-labelledby="intelTitle">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <h2 id="intelTitle">战况</h2>
+          <span class="intel-status" id="intelStatus"></span>
+        </div>
+        <button type="button" class="modal-close" id="closeIntel" aria-label="关闭">×</button>
+      </header>
+      <div class="help-body intel-body" id="intelBody">
+        <section class="intel-sec">
+          <h3>趋势</h3>
+          <div class="intel-trend-legend" id="trendLegend"></div>
+          <div class="intel-trend-wrap"><canvas id="trendCanvas" aria-label="感染、死亡、警觉与解药趋势"></canvas></div>
+          <p class="intel-note" id="trendNote">自本局载入起逐日采样（不写入存档）。</p>
+        </section>
+        <section class="intel-sec">
+          <div class="intel-region-head">
+            <h3>地区排行</h3>
+            <div class="intel-chips" id="intelFilter" role="group" aria-label="地区筛选">
+              <button type="button" data-intel-filter="all" class="active">全部</button>
+              <button type="button" data-intel-filter="clean">未染疫</button>
+              <button type="button" data-intel-filter="active">染疫中</button>
+            </div>
+            <button type="button" class="intel-sort" id="intelSort" title="切换排序方向">感染率 ↓</button>
+          </div>
+          <div class="intel-region-list" id="intelRegionList"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <section class="tut-layer" id="tutLayer" hidden aria-label="新手引导">
+    <div class="tut-mask" id="tutMask"></div>
+    <div class="tut-card" id="tutCard" role="dialog" aria-modal="false" aria-labelledby="tutTitle">
+      <span class="tut-step" id="tutStep"></span>
+      <h3 id="tutTitle"></h3>
+      <p id="tutText"></p>
+      <div class="tut-actions">
+        <button type="button" class="btn-line" id="tutSkipBtn">跳过引导</button>
+        <button type="button" class="btn-primary" id="tutNextBtn">下一步</button>
+      </div>
+    </div>
+  </section>
 
   <script src="src/data.js"></script>
   <script src="src/upgrades.js"></script>

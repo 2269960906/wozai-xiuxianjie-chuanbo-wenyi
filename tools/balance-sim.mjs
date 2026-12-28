@@ -35,8 +35,10 @@ export function playGame({ seed, difficulty, start = 'qinglan', order = BUILD_OR
   let guard = 0;
   let lastBuyDay = -1;
   let chosenRealm = null;
+  let choiceDay = null;
   while (state.status === 'playing' && guard++ < LOOP_CAP) {
     if (state.phase === 'choice') {
+      if (choiceDay === null) choiceDay = state.day;
       if (state.boonOffer) resolveBoon(game);
       if (chosenRealm === null) {
         const pick = typeof realm === 'function' ? realm({ seed, difficulty, start, state }) : realm;
@@ -118,6 +120,8 @@ export function playGame({ seed, difficulty, start = 'qinglan', order = BUILD_OR
     status: state.status, ending, day: state.day, phase: state.phase,
     ever, total: state.regions.length, deadRatio: dead / pop,
     dna: state.dna, entrants, nan, guard, stuck: guard >= LOOP_CAP,
+    cureStartDay: state.cureStarted ? state.cureStartDay : null,
+    choiceDay, everTotal: state.totalInfectedEver, cumRatio: state.totalInfectedEver / pop,
     realmDay, realmRatio, realmProgress, realmPop,
     realmDaosway: state.heaven ? state.heaven.daosway : false,
     yanwangEver: state.underworld ? realmInfo.yanwangEverCount : 0
@@ -125,7 +129,7 @@ export function playGame({ seed, difficulty, start = 'qinglan', order = BUILD_OR
 }
 
 function aggregate(results, count) {
-  const agg = { runs: count, won: 0, ended: 0, nan: 0, stuck: 0, endings: {}, days: [], realmDays: [], deadRatios: [], entrants: [], everFull: 0, realmProgress: [], realmRatio: [], daosway: 0 };
+  const agg = { runs: count, won: 0, ended: 0, nan: 0, stuck: 0, endings: {}, days: [], realmDays: [], deadRatios: [], entrants: [], everFull: 0, realmProgress: [], realmRatio: [], daosway: 0, winDays: [], cureStartDays: [], endingDnas: [], choiceDays: [], cumRatios: [] };
   for (const r of results) {
     if (r.nan) agg.nan++;
     if (r.stuck) agg.stuck++;
@@ -140,8 +144,20 @@ function aggregate(results, count) {
     agg.realmRatio.push(r.realmRatio);
     if (r.realmDaosway) agg.daosway++;
     if (r.ever === r.total) agg.everFull++;
+    if (r.status === 'won') agg.winDays.push(r.day);
+    if (r.cureStartDay !== null && r.cureStartDay !== undefined) agg.cureStartDays.push(r.cureStartDay);
+    agg.endingDnas.push(r.dna);
+    if (r.choiceDay !== null && r.choiceDay !== undefined) agg.choiceDays.push(r.choiceDay);
+    agg.cumRatios.push(r.cumRatio);
   }
-  const avg = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
+  const avg = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+  const median = arr => { if (!arr.length) return null; const a = arr.slice().sort((x, y) => x - y); const m = Math.floor(a.length / 2); return a.length % 2 ? a[m] : Math.round((a[m - 1] + a[m]) / 2); };
+  agg.medianWinDay = median(agg.winDays);
+  agg.cureStartDayMedian = median(agg.cureStartDays);
+  agg.cureStartedRuns = agg.cureStartDays.length;
+  agg.endingDnaMedian = median(agg.endingDnas);
+  agg.choiceDayMedian = median(agg.choiceDays);
+  agg.avgCumRatio = Number(avg(agg.cumRatios).toFixed(3));
   agg.avgDay = Math.round(avg(agg.days));
   agg.avgRealmDay = Math.round(avg(agg.realmDays));
   agg.avgRealmProgress = Number(avg(agg.realmProgress).toFixed(1));
@@ -151,7 +167,7 @@ function aggregate(results, count) {
   agg.avgEntrants = Math.round(avg(agg.entrants));
   agg.minEntrants = Math.min(...agg.entrants);
   agg.maxEntrants = Math.max(...agg.entrants);
-  delete agg.days; delete agg.realmDays; delete agg.deadRatios; delete agg.entrants; delete agg.realmProgress; delete agg.realmRatio;
+  delete agg.days; delete agg.realmDays; delete agg.deadRatios; delete agg.entrants; delete agg.realmProgress; delete agg.realmRatio; delete agg.winDays; delete agg.cureStartDays; delete agg.endingDnas; delete agg.choiceDays; delete agg.cumRatios;
   return agg;
 }
 
@@ -185,7 +201,7 @@ function main() {
       for (const realm of realms) {
         const a = report[d][realm];
         const tag = realm === 'heaven' ? '天庭' : realm === 'underworld' ? '地府' : '人界';
-        console.log(`${(d + '·' + tag).padEnd(8)} 胜率 ${(a.winRate * 100).toFixed(1)}%  结局 ${JSON.stringify(a.endings)}  总均 ${a.avgDay} 天  两界 ${a.avgRealmDay} 天  进度 ${a.avgRealmProgress}  感染率 ${a.avgRealmRatio}  动摇/阎王 ${a.daosway}  完整感染 ${a.everFull}/${a.runs}  死亡比 ${a.avgDeadRatio}  凡人入道 ${a.avgEntrants}（${a.minEntrants}–${a.maxEntrants}）  NaN=${a.nan}  死循环=${a.stuck}`);
+        console.log(`${(d + '·' + tag).padEnd(8)} 胜率 ${(a.winRate * 100).toFixed(1)}%  结局 ${JSON.stringify(a.endings)}  总均 ${a.avgDay} 天  两界 ${a.avgRealmDay} 天  进度 ${a.avgRealmProgress}  感染率 ${a.avgRealmRatio}  动摇/阎王 ${a.daosway}  完整感染 ${a.everFull}/${a.runs}  死亡比 ${a.avgDeadRatio}  累计感染率 ${a.avgCumRatio}  中位胜天 ${a.medianWinDay}  解药启动中位 ${a.cureStartDayMedian}（${a.cureStartedRuns}/${a.runs}）  终局DNA中位 ${a.endingDnaMedian}  抉择中位天 ${a.choiceDayMedian}  凡人入道 ${a.avgEntrants}（${a.minEntrants}–${a.maxEntrants}）  NaN=${a.nan}  死循环=${a.stuck}`);
       }
     }
   }
